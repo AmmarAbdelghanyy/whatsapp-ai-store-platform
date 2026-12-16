@@ -24,8 +24,9 @@ See [docs/architecture](docs/architecture/README.md) for the diagrams and decisi
 
 | Milestone (SRS §11) | Status |
 |---|---|
-| 1. Backend foundation and database design | Done: full schema (20 tables), row-level security, 43 tests |
-| 2. Authentication and tenant isolation | Next (database-level isolation already in place) |
+| 1. Backend foundation and database design | Done: full schema (20 tables), row-level security |
+| 2. Authentication and tenant isolation | Done: sign-up, login, refresh, logout, store creation with trial, per-request store isolation |
+| 3. Store and product management | Next |
 
 ## Run locally
 

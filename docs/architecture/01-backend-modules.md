@@ -70,7 +70,7 @@ flowchart LR
 
 | Module | Owns tables | Responsibility |
 |---|---|---|
-| `identity` | `users` | Registration, login, JWT tokens, password hashing |
+| `identity` | `users`, `auth_sessions` | Registration, login, JWT tokens, refresh and logout, password hashing |
 | `stores` | `stores`, `subscriptions` | Store profile, working hours, currency, agent on/off switch, subscription status and grace period |
 | `catalog` | `products`, `product_variants`, `inventory_movements` | Products and variants (size, colour), prices, stock changes, product search, low-stock detection |
 | `customers` | `customers`, `customer_addresses` | One customer record per store per WhatsApp number, names, saved addresses, order history |

@@ -75,14 +75,15 @@ All settings come from environment variables. Locally they live in a `.env` file
 |---|---|
 | `DATABASE_URL` | Connection for the API and worker, using the restricted role that is subject to RLS |
 | `MIGRATIONS_DATABASE_URL` | Connection for Alembic, using the owner role |
-| `JWT_SECRET` | Signs dashboard login tokens |
+| `JWT_SECRET` | Signs dashboard login tokens. The app refuses to start outside development without one |
+| `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`, `REFRESH_COOKIE_SECURE` | Login token lifetimes and cookie setting |
 | `TOKEN_ENCRYPTION_KEY` | Encrypts each store's WhatsApp access token in the database |
 | `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET` | Meta app; the secret verifies webhook signatures |
 | `WHATSAPP_VERIFY_TOKEN` | Answers Meta's webhook verification request |
 | `LLM_BASE_URL`, `LLM_MODEL` | Chat model server and model name |
 | `EMBEDDING_BASE_URL`, `EMBEDDING_MODEL` | Embedding model server and model name |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_FROM` | Owner emails |
-| `SUBSCRIPTION_GRACE_DAYS` | Length of the grace period after a subscription ends |
+| `TRIAL_DAYS`, `SUBSCRIPTION_GRACE_DAYS` | Free trial for new stores, and the grace period after a subscription ends |
 | `PUBLIC_BASE_URL` | Public HTTPS address, used for links and webhook setup |
 
 ## Security checklist

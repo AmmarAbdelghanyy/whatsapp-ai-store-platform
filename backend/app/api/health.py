@@ -2,7 +2,7 @@
 
 from fastapi import APIRouter, HTTPException
 
-from app.core.db import get_database
+from app.api.deps import DbDep
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -14,10 +14,10 @@ async def live() -> dict[str, str]:
 
 
 @router.get("/ready")
-async def ready() -> dict[str, str]:
+async def ready(db: DbDep) -> dict[str, str]:
     """The process can reach the database."""
     try:
-        await get_database().ping()
+        await db.ping()
     except Exception as exc:  # any connection failure means not ready
         raise HTTPException(status_code=503, detail="database unavailable") from exc
     return {"status": "ok"}

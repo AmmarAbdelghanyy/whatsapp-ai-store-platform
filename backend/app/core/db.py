@@ -11,6 +11,7 @@ from contextlib import asynccontextmanager
 from functools import lru_cache
 
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -22,6 +23,24 @@ from app.core.config import get_settings
 from app.core.tenancy import current_store_id
 
 _SET_STORE = text("SELECT set_config('app.current_store_id', :store_id, true)")
+
+
+def violated_constraint(exc: DBAPIError) -> str | None:
+    """Name of the constraint a failed statement broke, e.g. "uq_users_email". Services use
+    it to turn a database rule into a clear error instead of checking first and racing."""
+    driver_error = exc.orig.__cause__ if exc.orig is not None else None
+    return getattr(driver_error, "constraint_name", None)
+
+
+async def scope_to_current_store(session: AsyncSession) -> None:
+    """Limits the rest of this transaction to the store in the current context.
+
+    `store_transaction()` does this for you. Call it directly only when a transaction
+    starts before the store exists, for example right after creating a store.
+    """
+    # `true` makes the setting local to this transaction, so a pooled connection never
+    # carries one store's id into the next request.
+    await session.execute(_SET_STORE, {"store_id": str(current_store_id())})
 
 
 class Database:
@@ -40,8 +59,6 @@ class Database:
         """
         sid = store_id if store_id is not None else current_store_id()
         async with self._sessions() as session, session.begin():
-            # `true` makes the setting local to this transaction, so a pooled connection
-            # never carries one store's id into the next request.
             await session.execute(_SET_STORE, {"store_id": str(sid)})
             yield session
 
@@ -50,7 +67,8 @@ class Database:
         """A transaction with no store set.
 
         Store tables return no rows here. Use it only for the routing tables that are read
-        before the store is known: users, stores, subscriptions and whatsapp_accounts.
+        before the store is known: users, auth_sessions, stores, subscriptions and
+        whatsapp_accounts.
         """
         async with self._sessions() as session, session.begin():
             yield session
