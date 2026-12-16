@@ -1,0 +1,7 @@
+# Normalize line endings so Windows, macOS and Linux teammates get the same files.
+* text=auto
+
+# Files read inside Linux containers must keep LF endings.
+*.sh text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
