@@ -24,7 +24,7 @@ flowchart LR
 
 **Tables without RLS:** `users`, `auth_sessions`, `stores`, `subscriptions` and `whatsapp_accounts`. These are read *before* the store is known (login, webhook routing). Only the `identity`, `stores` and `channels` modules may query them.
 
-The schema has **20 tables**: these 5, plus the 15 store tables under RLS. They are created by `backend/migrations/versions/0001_initial_schema.py`.
+The schema has **20 tables**: these 5, plus the 15 store tables under RLS. They are created by `backend/migrations/versions/0001_initial_schema.py`; later migrations in the same folder change them.
 
 ## Stores, catalog and orders
 
@@ -104,6 +104,7 @@ erDiagram
         jsonb options "size, colour"
         numeric price "empty means base price"
         int stock_quantity "never below zero"
+        int position "display order"
     }
     INVENTORY_MOVEMENTS {
         uuid id PK

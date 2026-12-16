@@ -221,3 +221,39 @@ async def seed_store(
         order_id=ids["order"],
         message_id=ids["message"],
     )
+
+
+async def add_order_for_variant(db: Database, store_id: uuid.UUID, variant_id: uuid.UUID) -> None:
+    """Puts one unit of a variant in a new order, as an order placed by a customer would."""
+    customer_id, order_id = uuid.uuid4(), uuid.uuid4()
+    async with db.store_transaction(store_id) as s:
+        s.add(Customer(id=customer_id, store_id=store_id, wa_phone=random_phone()))
+        await s.flush()
+        number = random.randint(1000, 10**9)
+        s.add(
+            Order(
+                id=order_id,
+                store_id=store_id,
+                customer_id=customer_id,
+                order_number=number,
+                source="agent",
+                currency="EGP",
+                subtotal=Decimal("100.00"),
+                shipping_fee=Decimal("0"),
+                total=Decimal("100.00"),
+                delivery_address={"city": "Cairo", "address_line": "1 Test St"},
+            )
+        )
+        await s.flush()
+        s.add(
+            OrderItem(
+                store_id=store_id,
+                order_id=order_id,
+                variant_id=variant_id,
+                product_name="Ordered product",
+                variant_options={},
+                unit_price=Decimal("100.00"),
+                quantity=1,
+                line_total=Decimal("100.00"),
+            )
+        )

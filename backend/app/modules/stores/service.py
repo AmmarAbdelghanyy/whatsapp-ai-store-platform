@@ -13,7 +13,7 @@ from app.core.tenancy import current_store_id, store_context
 from app.modules.audit import service as audit
 from app.modules.stores import repository
 from app.modules.stores.models import Store, SubscriptionPlan
-from app.modules.stores.schemas import StoreCreate
+from app.modules.stores.schemas import StoreCreate, StoreUpdate
 from app.modules.stores.subscriptions import SubscriptionStatus, subscription_status
 
 
@@ -84,3 +84,42 @@ async def get_current_store(db: Database) -> tuple[Store, SubscriptionStatus]:
     if store is None:
         raise StoreNotFound()
     return store, subscription_status(periods, datetime.now(UTC), _grace())
+
+
+async def update_current_store(
+    db: Database, *, actor_user_id: uuid.UUID, update: StoreUpdate
+) -> tuple[Store, SubscriptionStatus]:
+    """Changes the current store's settings and records what changed in the audit log."""
+    requested = update.changes()
+    async with db.store_transaction() as s:
+        store = await repository.get_store(s, current_store_id(), for_update=True)
+        if store is None:
+            raise StoreNotFound()
+        changes = audit.describe_changes(
+            {field: getattr(store, field) for field in requested}, requested
+        )
+        if changes:  # untouched rows keep their updated_at
+            for field in changes:
+                setattr(store, field, requested[field])
+            await s.flush()
+            await s.refresh(store)
+            audit.record(
+                s,
+                action="store.updated",
+                entity_type="store",
+                entity_id=store.id,
+                actor_type=ActorType.OWNER,
+                actor_user_id=actor_user_id,
+                data={"changes": changes},
+            )
+        periods = await repository.list_subscriptions(s, store.id)
+    return store, subscription_status(periods, datetime.now(UTC), _grace())
+
+
+async def get_low_stock_threshold(db: Database) -> int:
+    """Stock at or below this number counts as low for the current store."""
+    async with db.store_transaction() as s:
+        store = await repository.get_store(s, current_store_id())
+    if store is None:
+        raise StoreNotFound()
+    return store.low_stock_threshold

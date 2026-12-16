@@ -26,7 +26,8 @@ See [docs/architecture](docs/architecture/README.md) for the diagrams and decisi
 |---|---|
 | 1. Backend foundation and database design | Done: full schema (20 tables), row-level security |
 | 2. Authentication and tenant isolation | Done: sign-up, login, refresh, logout, store creation with trial, per-request store isolation |
-| 3. Store and product management | Next |
+| 3. Store and product management | Done: store settings, products and variants, stock changes with history |
+| 4. Inventory and order management | Next |
 
 ## Run locally
 

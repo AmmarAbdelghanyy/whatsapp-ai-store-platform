@@ -1,11 +1,12 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Annotated
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, StringConstraints
 
+from app.core.fields import InputModel, Money, PatchModel, text
 from app.modules.stores.models import Store
 from app.modules.stores.subscriptions import SubscriptionState, SubscriptionStatus
 
@@ -18,29 +19,84 @@ def _valid_timezone(value: str) -> str:
     return value
 
 
-def _text(max_length: int, min_length: int = 0) -> StringConstraints:
-    return StringConstraints(strip_whitespace=True, min_length=min_length, max_length=max_length)
-
-
 # ISO 4217 code such as EGP, SAR or USD.
 Currency = Annotated[
     str, StringConstraints(strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z]{3}$")
 ]
-TimeZone = Annotated[str, _text(64, 1), AfterValidator(_valid_timezone)]
+TimeZone = Annotated[str, text(64, 1), AfterValidator(_valid_timezone)]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9 ()-]{6,24}$")]
-Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
+StoreName = Annotated[str, text(100, 1)]
+BusinessType = Annotated[str, text(50, 1)]
+Description = Annotated[str, text(2000)]
+Address = Annotated[str, text(500)]
+
+# --- Working hours -----------------------------------------------------------------
+# {"sun": [["10:00", "14:00"], ["16:00", "23:00"]], "fri": []}. A missing day, or an empty
+# list, means closed. Times are in the store's time zone. "24:00" closes at midnight.
+
+Day = Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+TimeOfDay = Annotated[str, StringConstraints(pattern=r"^(([01]\d|2[0-3]):[0-5]\d|24:00)$")]
+OpeningSlot = tuple[TimeOfDay, TimeOfDay]
 
 
-class StoreCreate(BaseModel):
-    name: Annotated[str, _text(100, 1)]
+def _valid_slots(slots: list[OpeningSlot]) -> list[OpeningSlot]:
+    ordered = sorted(slots)
+    for opens, closes in ordered:
+        if opens >= closes:
+            raise ValueError(f"Opening time {opens} must be before closing time {closes}.")
+    for (_, first_closes), (second_opens, _) in zip(ordered, ordered[1:], strict=False):
+        if second_opens < first_closes:
+            raise ValueError("Opening times on the same day must not overlap.")
+    return ordered
+
+
+DaySlots = Annotated[list[OpeningSlot], Field(max_length=4), AfterValidator(_valid_slots)]
+WorkingHours = dict[Day, DaySlots]
+
+
+class StoreCreate(InputModel):
+    name: StoreName
     currency: Currency
     timezone: TimeZone = "UTC"
-    business_type: Annotated[str, _text(50, 1)] = "clothing"
-    description: Annotated[str, _text(2000)] | None = None
+    business_type: BusinessType = "clothing"
+    description: Description | None = None
     contact_phone: Phone | None = None
     contact_email: EmailStr | None = None
-    address: Annotated[str, _text(500)] | None = None
+    address: Address | None = None
     shipping_fee: Money = Decimal("0")
+
+
+class StoreUpdate(PatchModel):
+    """Store settings (SRS 3.1). Send only the fields to change."""
+
+    not_nullable = frozenset(
+        {
+            "name",
+            "currency",
+            "timezone",
+            "business_type",
+            "working_hours",
+            "agent_enabled",
+            "shipping_fee",
+            "low_stock_threshold",
+        }
+    )
+
+    name: StoreName | None = None
+    currency: Currency | None = None
+    timezone: TimeZone | None = None
+    business_type: BusinessType | None = None
+    description: Description | None = None
+    contact_phone: Phone | None = None
+    contact_email: EmailStr | None = None
+    address: Address | None = None
+    working_hours: WorkingHours | None = None
+    agent_enabled: bool | None = Field(
+        default=None,
+        description="Turns the AI agent on or off. It also needs an active subscription.",
+    )
+    shipping_fee: Money | None = None
+    low_stock_threshold: Annotated[int, Field(ge=0, le=100_000)] | None = None
 
 
 class SubscriptionOut(BaseModel):
@@ -73,10 +129,12 @@ class StoreOut(BaseModel):
     address: str | None
     currency: str
     timezone: str
+    working_hours: dict[str, list[list[str]]]
     agent_enabled: bool
     shipping_fee: Decimal
     low_stock_threshold: int
     created_at: datetime
+    updated_at: datetime
     subscription: SubscriptionOut
 
     @classmethod

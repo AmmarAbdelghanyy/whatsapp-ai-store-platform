@@ -4,7 +4,7 @@ from fastapi import APIRouter, status
 
 from app.api.deps import CurrentStoreDep, CurrentUserDep, DbDep
 from app.modules.stores import service
-from app.modules.stores.schemas import StoreCreate, StoreOut
+from app.modules.stores.schemas import StoreCreate, StoreOut, StoreUpdate
 
 router = APIRouter(prefix="/stores", tags=["stores"])
 
@@ -20,4 +20,14 @@ async def create_store(body: StoreCreate, user: CurrentUserDep, db: DbDep) -> St
 async def get_my_store(_: CurrentStoreDep, db: DbDep) -> StoreOut:
     """The logged-in owner's store and its subscription status."""
     store, subscription = await service.get_current_store(db)
+    return StoreOut.build(store, subscription)
+
+
+@router.patch("/me")
+async def update_my_store(
+    body: StoreUpdate, user: CurrentUserDep, _: CurrentStoreDep, db: DbDep
+) -> StoreOut:
+    """Changes store settings: profile, working hours, shipping fee, low-stock threshold
+    and the AI agent switch. Only the fields sent are changed."""
+    store, subscription = await service.update_current_store(db, actor_user_id=user.id, update=body)
     return StoreOut.build(store, subscription)
