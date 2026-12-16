@@ -1,6 +1,6 @@
 # 06 · File structure
 
-One repository (a monorepo) holds the backend, the dashboard, the deployment files and the documentation. This is the **planned** layout. Folders are created as each milestone starts.
+One repository (a monorepo) holds the backend, the dashboard, the deployment files and the documentation. This is the **planned** layout. Folders are created as each milestone starts. Milestone 1 created `backend/` (core, every module's `models.py`, migrations, tests), `deploy/postgres/` and `docker-compose.yml`.
 
 ```text
 whatsapp-ai-store-platform/
@@ -24,11 +24,13 @@ whatsapp-ai-store-platform/
 │   ├── app/
 │   │   ├── main.py                # API entry point: FastAPI app, routers, middleware
 │   │   ├── worker.py              # worker entry point: jobs and schedules
+│   │   ├── all_models.py          # imports every model, for Alembic and tests
 │   │   │
 │   │   ├── core/                  # shared infrastructure, imports nothing below
 │   │   │   ├── config.py          # settings from environment variables
 │   │   │   ├── db.py              # engine, sessions, store-scoped transactions
-│   │   │   ├── tenancy.py         # TenantContext
+│   │   │   ├── orm.py             # SQLAlchemy base, shared columns, same-store foreign keys
+│   │   │   ├── tenancy.py         # current store context
 │   │   │   ├── security.py        # password hashing, JWT, token encryption
 │   │   │   ├── events.py          # domain events, NOTIFY publisher
 │   │   │   ├── jobs.py            # job queue setup
@@ -92,7 +94,7 @@ whatsapp-ai-store-platform/
 │
 ├── deploy/
 │   ├── caddy/Caddyfile            # HTTPS and routing
-│   ├── postgres/init.sql          # creates the restricted app role and the pgvector extension
+│   ├── postgres/init/             # local setup: restricted app role, test database, grants
 │   └── llm/                       # vLLM and Ollama settings, chosen models
 │
 ├── scripts/                       # seed demo data, create or extend a subscription

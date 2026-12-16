@@ -22,13 +22,16 @@ flowchart LR
 4. **Composite foreign keys** such as `(store_id, variant_id)` → `product_variants (store_id, id)` make it impossible for an order in one store to point at another store's product.
 5. **The store id comes only from trusted code:** the login token or the receiving WhatsApp number. Never from a request body or the LLM.
 
-**Tables without RLS:** `users`, `stores`, `subscriptions` and `whatsapp_accounts`. These are read *before* the store is known (login, webhook routing). Only the `identity`, `stores` and `channels` modules may query them.
+**Tables without RLS:** `users`, `auth_sessions`, `stores`, `subscriptions` and `whatsapp_accounts`. These are read *before* the store is known (login, webhook routing). Only the `identity`, `stores` and `channels` modules may query them.
+
+The schema has **20 tables**: these 5, plus the 15 store tables under RLS. They are created by `backend/migrations/versions/0001_initial_schema.py`.
 
 ## Stores, catalog and orders
 
 ```mermaid
 erDiagram
     USERS ||--o| STORES : owns
+    USERS ||--o{ AUTH_SESSIONS : "logs in with"
     STORES ||--o{ SUBSCRIPTIONS : has
     STORES ||--o| WHATSAPP_ACCOUNTS : connects
     STORES ||--o{ PRODUCTS : sells
@@ -47,6 +50,13 @@ erDiagram
         text password_hash
         text full_name
     }
+    AUTH_SESSIONS {
+        uuid id PK
+        uuid user_id FK
+        text refresh_token_hash UK "only the hash is stored"
+        timestamptz expires_at
+        timestamptz revoked_at
+    }
     STORES {
         uuid id PK
         uuid owner_id FK "one store per owner in the MVP"
@@ -56,6 +66,8 @@ erDiagram
         text timezone
         jsonb working_hours
         bool agent_enabled
+        numeric shipping_fee "flat fee for now"
+        int low_stock_threshold
         int last_order_number "per-store order numbers"
     }
     SUBSCRIPTIONS {
@@ -80,6 +92,7 @@ erDiagram
         text name
         text description
         text category
+        jsonb attributes "material, fit..."
         numeric base_price
         bool is_active
     }
