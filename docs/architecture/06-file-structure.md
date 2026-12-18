@@ -24,6 +24,7 @@ whatsapp-ai-store-platform/
 │   ├── app/
 │   │   ├── main.py                # API entry point: FastAPI app, routers, middleware
 │   │   ├── worker.py              # worker entry point: jobs and schedules
+│   │   ├── ops/                   # operator commands: python -m app.ops (numbers, claim codes, subscriptions)
 │   │   │
 │   │   ├── core/                  # shared infrastructure, imports nothing below
 │   │   │   ├── config.py          # settings from environment variables
@@ -37,7 +38,8 @@ whatsapp-ai-store-platform/
 │   │   │
 │   │   ├── modules/               # one folder per business module
 │   │   │   ├── identity/          # models.py schemas.py repository.py service.py router.py
-│   │   │   ├── stores/
+│   │   │   ├── stores/            # also: subscriptions.py (status and grace period)
+│   │   │   ├── shipping/          # also: governorates, fee quote rules
 │   │   │   ├── catalog/
 │   │   │   ├── customers/
 │   │   │   ├── orders/
@@ -49,15 +51,16 @@ whatsapp-ai-store-platform/
 │   │   │
 │   │   ├── channels/
 │   │   │   ├── base.py            # ChannelAdapter interface, InboundMessage, OutboundMessage
-│   │   │   ├── whatsapp/          # webhook.py, parser.py, client.py (Graph API), signup.py
-│   │   │   └── playground/        # in-dashboard chat for testing the agent
+│   │   │   ├── whatsapp/          # webhook.py, parser.py, client.py (Graph API), linking.py (claim codes),
+│   │   │   │                      # sender.py (24-hour window), templates.py, signup.py (Embedded Signup, production)
+│   │   │   └── simulator/         # in-dashboard chat for testing the agent
 │   │   │
 │   │   ├── agent/
 │   │   │   ├── graph.py           # LangGraph StateGraph: nodes and edges
 │   │   │   ├── state.py           # AgentState
 │   │   │   ├── llm.py             # OpenAI-compatible client for vLLM or Ollama
 │   │   │   ├── nodes/             # load_context, confirmation_gate, handoff, send_reply...
-│   │   │   ├── tools/             # catalog.py, orders.py, customers.py, knowledge.py, handoff.py
+│   │   │   ├── tools/             # catalog.py, shipping.py, orders.py, customers.py, knowledge.py, handoff.py
 │   │   │   ├── guardrails/        # input.py, output.py, tool_policy.py
 │   │   │   └── prompts/           # system prompt templates
 │   │   │
@@ -80,12 +83,12 @@ whatsapp-ai-store-platform/
 │       ├── api/                   # typed client generated from the backend's OpenAPI, WebSocket client
 │       ├── features/              # one folder per dashboard area
 │       │   ├── auth/              # register, login
-│       │   ├── onboarding/        # store setup wizard, WhatsApp connection
+│       │   ├── onboarding/        # store setup wizard, Connect WhatsApp (claim code; Embedded Signup later)
 │       │   ├── products/          # products, variants, stock
 │       │   ├── orders/
-│       │   ├── conversations/     # inbox, live chat, handoff controls, playground
+│       │   ├── conversations/     # inbox, live chat, 24-hour window indicator, handoff controls, simulator
 │       │   ├── knowledge/         # policies and FAQ editor
-│       │   ├── settings/          # store profile, working hours, agent on/off
+│       │   ├── settings/          # store profile, working hours, shipping zones, agent on/off
 │       │   └── dashboard/         # sales statistics, notifications
 │       ├── components/            # shared UI components
 │       └── lib/                   # helpers
@@ -95,7 +98,7 @@ whatsapp-ai-store-platform/
 │   ├── postgres/init.sql          # creates the restricted app role and the pgvector extension
 │   └── llm/                       # vLLM and Ollama settings, chosen models
 │
-├── scripts/                       # seed demo data, create or extend a subscription
+├── scripts/                       # seed demo data
 │
 └── .github/
     └── workflows/ci.yml           # lint and tests on every pull request
