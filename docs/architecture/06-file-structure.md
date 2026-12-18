@@ -1,6 +1,6 @@
 # 06 · File structure
 
-One repository (a monorepo) holds the backend, the dashboard, the deployment files and the documentation. This is the **planned** layout. Folders are created as each milestone starts (milestone numbers as in SRS v1.1 §11). Milestone 2 created `backend/` (core, every module's `models.py`, migrations, tests), `deploy/postgres/` and `docker-compose.yml`. Milestone 3 added `core/security.py`, `core/errors.py`, `api/deps.py`, `api/routes.py`, `ops/` (operator commands), and the full module files for `identity` and `stores`.
+One repository (a monorepo) holds the backend, the dashboard, the deployment files and the documentation. This is the **planned** layout. Folders are created as each milestone starts (milestone numbers as in SRS v1.1 §11). Milestone 2 created `backend/` (core, every module's `models.py`, migrations, tests), `deploy/postgres/` and `docker-compose.yml`. Milestone 3 added `core/security.py`, `core/errors.py`, `api/deps.py`, `api/routes.py`, `ops/` (operator commands), and the full module files for `identity` and `stores`. Milestone 4 added `core/fields.py` (shared input rules), the full `catalog` and `shipping` modules, and `channels/whatsapp/service.py` (whether a store's number is connected).
 
 ```text
 whatsapp-ai-store-platform/
@@ -32,6 +32,8 @@ whatsapp-ai-store-platform/
 │   │   │   ├── db.py              # engine, sessions, store-scoped transactions
 │   │   │   ├── orm.py             # SQLAlchemy base, shared columns, same-store foreign keys
 │   │   │   ├── tenancy.py         # current store context
+│   │   │   ├── governorates.py    # Egypt's 27 governorates: codes, Arabic and English names
+│   │   │   ├── fields.py          # shared input rules (money, partial updates)
 │   │   │   ├── security.py        # password hashing, JWT, token encryption
 │   │   │   ├── events.py          # domain events, NOTIFY publisher
 │   │   │   ├── jobs.py            # job queue setup
@@ -41,7 +43,7 @@ whatsapp-ai-store-platform/
 │   │   ├── modules/               # one folder per business module
 │   │   │   ├── identity/          # models.py schemas.py repository.py service.py router.py
 │   │   │   ├── stores/            # also: subscriptions.py (status and grace period)
-│   │   │   ├── shipping/          # also: governorates, fee quote rules
+│   │   │   ├── shipping/          # also: quote.py (fee rules, no database access)
 │   │   │   ├── catalog/
 │   │   │   ├── customers/
 │   │   │   ├── orders/

@@ -25,6 +25,7 @@ from app.all_models import (
     ShippingZone,
     Store,
     User,
+    WhatsAppConnection,
 )
 from app.core.db import Database
 
@@ -243,3 +244,61 @@ async def seed_store(
         order_id=ids["order"],
         message_id=ids["message"],
     )
+
+
+async def add_order_for_variant(db: Database, store_id: uuid.UUID, variant_id: uuid.UUID) -> None:
+    """Puts one unit of a variant in a new order, as an order placed by a customer would."""
+    customer_id, order_id = uuid.uuid4(), uuid.uuid4()
+    async with db.store_transaction(store_id) as s:
+        s.add(Customer(id=customer_id, store_id=store_id, wa_phone=random_phone()))
+        await s.flush()
+        number = random.randint(1000, 10**9)
+        s.add(
+            Order(
+                id=order_id,
+                store_id=store_id,
+                customer_id=customer_id,
+                order_number=number,
+                source="agent",
+                currency="EGP",
+                subtotal=Decimal("100.00"),
+                shipping_fee=Decimal("0"),
+                total=Decimal("100.00"),
+                delivery_address=TEST_ADDRESS,
+                delivery_governorate="cairo",
+            )
+        )
+        await s.flush()
+        s.add(
+            OrderItem(
+                store_id=store_id,
+                order_id=order_id,
+                variant_id=variant_id,
+                product_name="Ordered product",
+                variant_options={},
+                unit_price=Decimal("100.00"),
+                quantity=1,
+                line_total=Decimal("100.00"),
+            )
+        )
+
+
+async def connect_whatsapp(
+    db: Database, store_id: uuid.UUID, *, status: str = "connected"
+) -> WhatsAppConnection:
+    """Gives a store a WhatsApp number, as claiming one with a code will (SRS 4.1)."""
+    now = datetime.now(UTC)
+    connection = WhatsAppConnection(
+        store_id=store_id,
+        phone_number=random_phone(),
+        phone_number_id=f"pnid-{uuid.uuid4().hex}",
+        waba_id="waba-test",
+        access_token_encrypted="encrypted-token",
+        connection_method="claim_code",
+        status=status,
+        connected_at=now,
+        disconnected_at=now if status == "disconnected" else None,
+    )
+    async with db.system_transaction() as s:
+        s.add(connection)
+    return connection

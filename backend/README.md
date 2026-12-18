@@ -53,6 +53,19 @@ Interactive documentation runs at http://localhost:8000/docs while the server is
 | `GET /api/v1/auth/me` | Yes | The logged-in owner, and their `store_id` (null until the store is created) |
 | `POST /api/v1/stores` | Yes | Creates the owner's store (one per account) |
 | `GET /api/v1/stores/me` | Yes, and a store | The store profile and its subscription status |
+| `PATCH /api/v1/stores/me` | Yes, and a store | Changes store settings: profile, working hours, default shipping fee, free-shipping threshold, low-stock level, AI agent on/off |
+| `GET /api/v1/products` | Yes, and a store | Products with their variants. Search (`q`), `category`, `is_active`, `limit`, `offset` |
+| `GET /api/v1/products/categories` | Yes, and a store | Categories already used, for a category picker |
+| `POST /api/v1/products` | Yes, and a store | Creates a product with at least one variant |
+| `GET`, `PATCH`, `DELETE /api/v1/products/{id}` | Yes, and a store | Reads, changes or deletes one product |
+| `POST /api/v1/products/{id}/variants` | Yes, and a store | Adds a variant (e.g. a new size) |
+| `PATCH`, `DELETE /api/v1/products/{id}/variants/{variant_id}` | Yes, and a store | Changes or deletes a variant |
+| `POST /api/v1/products/{id}/variants/{variant_id}/stock` | Yes, and a store | Restocks, removes stock, or sets a counted total |
+| `GET /api/v1/products/{id}/variants/{variant_id}/stock-history` | Yes, and a store | Every stock change for a variant, newest first |
+| `GET /api/v1/shipping/governorates` | Yes, and a store | Egypt's 27 governorates: codes and Arabic and English names |
+| `GET`, `POST /api/v1/shipping/zones` | Yes, and a store | The store's shipping zones, or adds one (one per governorate) |
+| `PATCH`, `DELETE /api/v1/shipping/zones/{zone_id}` | Yes, and a store | Changes or removes a zone |
+| `GET /api/v1/shipping/quote?governorate=&subtotal=` | Yes, and a store | The shipping fee and total for a delivery, worked out as for orders |
 | `GET /health/live`, `GET /health/ready` | No | Process and database health |
 
 Errors look like `{"detail": "Incorrect email or password.", "code": "invalid_credentials"}`. The dashboard can rely on `code`.
@@ -81,6 +94,30 @@ Services then open `db.store_transaction()` without passing a store id, so row-l
 async def list_products(_: CurrentStoreDep, db: DbDep) -> list[ProductOut]:
     return await catalog_service.list_products(db)  # only this store's products
 ```
+
+### Products, variants and stock
+
+- **A product** holds what all its versions share: name, description, category, base price and free-form `attributes` the AI agent can mention (`{"material": "cotton"}`).
+- **A variant** is one sellable version, for example `{"size": "M", "color": "Black"}`. Option names are stored lowercase. Each variant has its own stock, an optional SKU (unique within the store) and an optional price that overrides the base price. A product with a single version has one variant with `options: {}`. Variants keep the order they were added in.
+- **Stock changes go only through the stock endpoint.** Send `{"delta": 10}` to add, `{"delta": -2}` to remove, or `{"set_to": 7}` after counting. Each change writes an `inventory_movements` row in the same transaction. The variant row is locked during the change, so simultaneous changes never get lost and stock never goes below zero.
+- **`low_stock`** is true for active variants at or below the store's `low_stock_threshold` (3 by default).
+- **Deleting:** a product or variant that was never ordered is deleted together with its stock history. The audit log keeps a snapshot. One that appears in an order can't be deleted (`409 product_has_orders`), so old orders stay intact. Set `is_active: false` instead to hide it from customers.
+- **Partial updates:** `PATCH` changes only the fields you send. Send `null` to clear an optional field. Unknown fields are rejected (422), so typos don't pass silently.
+- **Audit log:** creates, updates and deletes are recorded in `audit_logs` with the changed fields (`{"from": ..., "to": ...}`).
+
+### Shipping zones and fees
+
+The backend works out every shipping fee (SRS 4.6.5), so the AI agent only quotes backend figures:
+
+1. The store's **shipping zone** for the delivery governorate: a fee and an optional delivery time in days.
+2. Otherwise the store's **`default_shipping_fee`** (store settings).
+3. Otherwise the store **doesn't deliver there**: `delivers` is false, no order can be prepared, and the agent offers a human instead.
+
+The fee is zero when the subtotal reaches the store's **`free_shipping_threshold`**. Governorates are fixed codes (`cairo`, `giza`, `alexandria`…) from `app/core/governorates.py`; the agent maps what customers write to a code. `GET /api/v1/shipping/quote` uses the same function that orders will use.
+
+### The AI agent switch
+
+`agent_enabled` can be switched on only while the store has a **connected WhatsApp number** (SRS 4.1); otherwise `PATCH /api/v1/stores/me` answers `409 whatsapp_not_connected` and saves nothing. Switching it off always works. Numbers are claimed with a code in the WhatsApp milestone; until then tests add one directly. The agent answers only while the switch is on and the subscription is active or in its grace period.
 
 ### Subscriptions
 
@@ -172,7 +209,7 @@ app/
 ├── core/              config, database, store context, ORM helpers, governorates
 ├── api/               health checks (more routers come per module)
 ├── modules/           one folder per business module, each with models.py
-├── channels/          WhatsApp: numbers, claim codes, templates (models for now)
+├── channels/          WhatsApp: numbers, claim codes, templates (models, connection check)
 └── agent/             AI agent (pending_actions model for now)
 migrations/            Alembic migrations
 tests/

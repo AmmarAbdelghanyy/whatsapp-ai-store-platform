@@ -60,3 +60,27 @@ async def post_with_refresh_cookie(client: AsyncClient, path: str, token: str) -
     """Sends exactly this refresh token, ignoring whatever cookie the client stored."""
     client.cookies.clear()
     return await client.post(path, headers={"Cookie": f"refresh_token={token}"})
+
+
+def product_payload(**overrides: Any) -> dict[str, Any]:
+    """A hoodie in two sizes, 5 and 2 in stock."""
+    payload: dict[str, Any] = {
+        "name": "Oversized hoodie",
+        "description": "Heavy cotton hoodie",
+        "category": "Hoodies",
+        "attributes": {"material": "cotton", "fit": "oversized"},
+        "base_price": "450.00",
+        "variants": [
+            {"sku": f"HD-M-{uuid.uuid4().hex[:6]}", "options": {"size": "M"}, "stock_quantity": 5},
+            {"sku": f"HD-L-{uuid.uuid4().hex[:6]}", "options": {"size": "L"}, "stock_quantity": 2},
+        ],
+    }
+    payload.update(overrides)
+    return payload
+
+
+async def create_product(client: AsyncClient, owner: Owner, **overrides: Any) -> dict[str, Any]:
+    response = await client.post(
+        "/api/v1/products", json=product_payload(**overrides), headers=owner.headers
+    )
+    return assert_status(response, 201)

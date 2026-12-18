@@ -3,9 +3,11 @@
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 from sqlalchemy.exc import IntegrityError
 
+from app.channels.whatsapp import service as whatsapp
 from app.core.config import get_settings
 from app.core.db import Database, scope_to_current_store, violated_constraint
 from app.core.errors import ConflictError, NotFoundError
@@ -14,7 +16,7 @@ from app.core.tenancy import current_store_id, store_context
 from app.modules.audit import service as audit
 from app.modules.stores import repository
 from app.modules.stores.models import Store, SubscriptionPlan
-from app.modules.stores.schemas import StoreCreate
+from app.modules.stores.schemas import StoreCreate, StoreUpdate
 from app.modules.stores.subscriptions import SubscriptionStatus, new_period, subscription_status
 
 
@@ -26,6 +28,11 @@ class StoreAlreadyExists(ConflictError):
 class StoreNotFound(NotFoundError):
     code = "store_not_found"
     message = "Store not found."
+
+
+class WhatsAppNotConnected(ConflictError):
+    code = "whatsapp_not_connected"
+    message = "Connect a WhatsApp number before switching the AI agent on."
 
 
 def _grace() -> timedelta:
@@ -79,6 +86,62 @@ async def get_current_store(db: Database) -> tuple[Store, SubscriptionStatus]:
     if store is None:
         raise StoreNotFound()
     return store, subscription_status(periods, datetime.now(UTC), _grace())
+
+
+async def update_current_store(
+    db: Database, *, actor_user_id: uuid.UUID, update: StoreUpdate
+) -> tuple[Store, SubscriptionStatus]:
+    """Changes the current store's settings and records what changed in the audit log.
+
+    The AI agent answers on WhatsApp, so it can be switched on only while the store has a
+    connected number (SRS 4.1). Switching it off is always allowed.
+    """
+    requested = update.changes()
+    async with db.store_transaction() as s:
+        store = await repository.get_store(s, current_store_id(), for_update=True)
+        if store is None:
+            raise StoreNotFound()
+        switching_on = requested.get("agent_enabled") is True and not store.agent_enabled
+        if switching_on and not await whatsapp.has_connected_number(db):
+            raise WhatsAppNotConnected()
+        changes = audit.describe_changes(
+            {field: getattr(store, field) for field in requested}, requested
+        )
+        if changes:  # untouched rows keep their updated_at
+            for field in changes:
+                setattr(store, field, requested[field])
+            await s.flush()
+            await s.refresh(store)
+            audit.record(
+                s,
+                action="store.updated",
+                entity_type="store",
+                entity_id=store.id,
+                actor_type=ActorType.OWNER,
+                actor_user_id=actor_user_id,
+                data={"changes": changes},
+            )
+        periods = await repository.list_subscriptions(s, store.id)
+    return store, subscription_status(periods, datetime.now(UTC), _grace())
+
+
+async def get_shipping_defaults(db: Database) -> tuple[Decimal | None, Decimal | None]:
+    """The current store's fee for governorates without a shipping zone, and its
+    free-shipping threshold (SRS 4.6.5). Either can be empty."""
+    async with db.store_transaction() as s:
+        store = await repository.get_store(s, current_store_id())
+    if store is None:
+        raise StoreNotFound()
+    return store.default_shipping_fee, store.free_shipping_threshold
+
+
+async def get_low_stock_threshold(db: Database) -> int:
+    """Stock at or below this number counts as low for the current store."""
+    async with db.store_transaction() as s:
+        store = await repository.get_store(s, current_store_id())
+    if store is None:
+        raise StoreNotFound()
+    return store.low_stock_threshold
 
 
 @dataclass(frozen=True)

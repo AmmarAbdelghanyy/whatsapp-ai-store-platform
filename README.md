@@ -29,7 +29,8 @@ See [docs/architecture](docs/architecture/README.md) for the diagrams and decisi
 | 1. WhatsApp feasibility spike | For the team to do in Meta's dashboard ([checklist](docs/architecture/07-whatsapp.md#feasibility-spike-srs-milestone-1)) |
 | 2. Backend foundation and database design | Done: full schema (23 tables), row-level security, database rules for the order lifecycle and WhatsApp numbers |
 | 3. Authentication and tenant isolation | Done: sign-up, login, refresh, logout, store creation, per-request store isolation, operator commands for subscriptions |
-| 4. Store, product, and shipping-zone management | Next |
+| 4. Store, product, and shipping-zone management | Done: store settings, products and variants, stock changes with history, shipping zones and fee quotes, agent switch tied to a connected WhatsApp number |
+| 5. Inventory and order management | Next |
 
 ## Run locally
 
