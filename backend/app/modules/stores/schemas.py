@@ -63,7 +63,6 @@ class StoreCreate(InputModel):
     contact_phone: Phone | None = None
     contact_email: EmailStr | None = None
     address: Address | None = None
-    shipping_fee: Money = Decimal("0")
 
 
 class StoreUpdate(PatchModel):
@@ -77,7 +76,6 @@ class StoreUpdate(PatchModel):
             "business_type",
             "working_hours",
             "agent_enabled",
-            "shipping_fee",
             "low_stock_threshold",
         }
     )
@@ -95,7 +93,14 @@ class StoreUpdate(PatchModel):
         default=None,
         description="Turns the AI agent on or off. It also needs an active subscription.",
     )
-    shipping_fee: Money | None = None
+    default_shipping_fee: Money | None = Field(
+        default=None,
+        description="Fee for governorates without a shipping zone. Null: no delivery there.",
+    )
+    free_shipping_threshold: Money | None = Field(
+        default=None,
+        description="Orders with at least this subtotal ship free. Null: never free.",
+    )
     low_stock_threshold: Annotated[int, Field(ge=0, le=100_000)] | None = None
 
 
@@ -131,7 +136,8 @@ class StoreOut(BaseModel):
     timezone: str
     working_hours: dict[str, list[list[str]]]
     agent_enabled: bool
-    shipping_fee: Decimal
+    default_shipping_fee: Decimal | None
+    free_shipping_threshold: Decimal | None
     low_stock_threshold: int
     created_at: datetime
     updated_at: datetime

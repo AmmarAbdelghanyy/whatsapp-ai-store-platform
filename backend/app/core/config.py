@@ -38,9 +38,8 @@ class Settings(BaseSettings):
     # Browsers send Secure cookies to http://localhost too, so this stays on locally.
     refresh_cookie_secure: bool = True
 
-    # Every new store starts with a free trial (there is no billing in the MVP, SRS 4.11).
-    trial_days: int = 14
-    # Days the agent keeps answering after a subscription ends (SRS 4.11).
+    # Subscriptions are activated and extended by the platform operator (SRS 4.12), so
+    # there is no automatic trial. Days the agent keeps answering after one ends:
     subscription_grace_days: int = 7
 
     @model_validator(mode="after")

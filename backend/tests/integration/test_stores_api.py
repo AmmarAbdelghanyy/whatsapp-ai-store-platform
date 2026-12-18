@@ -1,4 +1,4 @@
-"""Creating the owner's store and reading its subscription status (SRS 4.1, 4.11)."""
+"""Creating the owner's store and reading its subscription status (SRS 4.1, 4.12)."""
 
 import asyncio
 import uuid
@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select, update
+from sqlalchemy import select
 
 from app.core.db import Database
 from app.modules.audit.models import AuditLog
@@ -16,25 +16,29 @@ from tests.api import assert_status, create_store, register
 pytestmark = pytest.mark.integration
 
 
-async def test_create_store_starts_a_free_trial(client: AsyncClient) -> None:
+async def test_new_store_waits_for_the_operator_to_activate_a_subscription(
+    client: AsyncClient,
+) -> None:
     owner = await register(client)
-    store = await create_store(
-        client, owner, name="  Mona's Closet ", currency="egp", shipping_fee="45.50"
-    )
+    store = await create_store(client, owner, name="  Mona's Closet ", currency="egp")
 
     assert store["name"] == "Mona's Closet"
     assert store["currency"] == "EGP"
     assert store["timezone"] == "Africa/Cairo"
     assert store["business_type"] == "clothing"
-    assert store["shipping_fee"] == "45.50"
     assert store["agent_enabled"] is False  # the owner switches the agent on when ready
+    # No shipping outside zones and no free shipping until the owner sets them up.
+    assert store["default_shipping_fee"] is None
+    assert store["free_shipping_threshold"] is None
 
-    trial = store["subscription"]
-    assert trial["state"] == "active"
-    assert trial["plan"] == "trial"
-    assert trial["agent_allowed"] is True
-    days_left = datetime.fromisoformat(trial["ends_at"]) - datetime.now(UTC)
-    assert timedelta(days=13, hours=23) < days_left <= timedelta(days=14)
+    # No automatic trial: the platform operator activates subscriptions (SRS 4.12).
+    assert store["subscription"] == {
+        "state": "none",
+        "plan": None,
+        "ends_at": None,
+        "grace_ends_at": None,
+        "agent_allowed": False,
+    }
 
     me = assert_status(await client.get("/api/v1/auth/me", headers=owner.headers), 200)
     assert me["store_id"] == store["id"]
@@ -88,7 +92,7 @@ async def test_store_pages_need_a_login(client: AsyncClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "fields", [{"currency": "EURO"}, {"timezone": "Mars/Olympus"}, {"shipping_fee": "-5"}]
+    "fields", [{"currency": "EURO"}, {"timezone": "Mars/Olympus"}, {"contact_email": "nope"}]
 )
 async def test_invalid_store_is_rejected(client: AsyncClient, fields: dict) -> None:
     owner = await register(client)
@@ -100,7 +104,7 @@ async def test_invalid_store_is_rejected(client: AsyncClient, fields: dict) -> N
     ("ended_days_ago", "state", "agent_allowed"),
     [(2, "grace", True), (8, "expired", False)],
 )
-async def test_trial_end_then_grace_period_then_expiry(
+async def test_period_end_then_grace_period_then_expiry(
     client: AsyncClient,
     owner_db: Database,
     ended_days_ago: int,
@@ -111,13 +115,16 @@ async def test_trial_end_then_grace_period_then_expiry(
     store = await create_store(client, owner)
     ended = datetime.now(UTC) - timedelta(days=ended_days_ago)
     async with owner_db.system_transaction() as s:
-        await s.execute(
-            update(Subscription)
-            .where(Subscription.store_id == uuid.UUID(store["id"]))
-            .values(starts_at=ended - timedelta(days=14), ends_at=ended)
+        s.add(
+            Subscription(
+                store_id=uuid.UUID(store["id"]),
+                plan="monthly",
+                starts_at=ended - timedelta(days=30),
+                ends_at=ended,
+            )
         )
 
     mine = assert_status(await client.get("/api/v1/stores/me", headers=owner.headers), 200)
     assert mine["subscription"]["state"] == state
     assert mine["subscription"]["agent_allowed"] is agent_allowed
-    # The owner keeps dashboard access either way (SRS 4.11).
+    # The owner keeps dashboard access either way (SRS 4.12).

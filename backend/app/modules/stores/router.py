@@ -11,7 +11,8 @@ router = APIRouter(prefix="/stores", tags=["stores"])
 
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_store(body: StoreCreate, user: CurrentUserDep, db: DbDep) -> StoreOut:
-    """Creates the logged-in owner's store (one per account) with a free trial."""
+    """Creates the logged-in owner's store (one per account). The AI agent can answer
+    customers once the platform operator activates a subscription (SRS 4.12)."""
     store, subscription = await service.create_store(db, owner_id=user.id, data=body)
     return StoreOut.build(store, subscription)
 
@@ -27,7 +28,8 @@ async def get_my_store(_: CurrentStoreDep, db: DbDep) -> StoreOut:
 async def update_my_store(
     body: StoreUpdate, user: CurrentUserDep, _: CurrentStoreDep, db: DbDep
 ) -> StoreOut:
-    """Changes store settings: profile, working hours, shipping fee, low-stock threshold
-    and the AI agent switch. Only the fields sent are changed."""
+    """Changes store settings: profile, working hours, default shipping fee, free-shipping
+    threshold, low-stock threshold and the AI agent switch. Only the fields sent are
+    changed."""
     store, subscription = await service.update_current_store(db, actor_user_id=user.id, update=body)
     return StoreOut.build(store, subscription)

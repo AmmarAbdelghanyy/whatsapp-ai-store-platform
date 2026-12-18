@@ -16,7 +16,7 @@ Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 
 class InputModel(BaseModel):
-    """Request bodies reject unknown fields, so a typo like "shiping_fee" is an error
+    """Request bodies reject unknown fields, so a typo like "low_stok_threshold" is an error
     instead of being silently ignored."""
 
     model_config = ConfigDict(extra="forbid")

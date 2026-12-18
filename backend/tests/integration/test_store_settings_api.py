@@ -33,7 +33,8 @@ async def test_owner_updates_store_settings(client: AsyncClient, owner_db: Datab
         "description": "Modest fashion in Nasr City",
         "contact_phone": "+20 100 123 4567",
         "working_hours": {"sat": [["10:00", "22:00"]], "fri": [["14:00", "23:00"]]},
-        "shipping_fee": "60",
+        "default_shipping_fee": "60",
+        "free_shipping_threshold": "1500",
         "low_stock_threshold": 5,
         "agent_enabled": True,
     }
@@ -41,7 +42,8 @@ async def test_owner_updates_store_settings(client: AsyncClient, owner_db: Datab
 
     assert store["description"] == "Modest fashion in Nasr City"
     assert store["working_hours"] == {"sat": [["10:00", "22:00"]], "fri": [["14:00", "23:00"]]}
-    assert store["shipping_fee"] == "60.00"
+    assert store["default_shipping_fee"] == "60.00"
+    assert store["free_shipping_threshold"] == "1500.00"
     assert store["low_stock_threshold"] == 5
     assert store["agent_enabled"] is True
     assert store["name"] == "Mona's Closet"  # untouched fields stay the same
@@ -53,7 +55,7 @@ async def test_owner_updates_store_settings(client: AsyncClient, owner_db: Datab
     [entry] = await audit_entries(owner_db, store["id"], "store.updated")
     assert entry.actor_user_id == owner.id
     assert entry.data["changes"]["agent_enabled"] == {"from": False, "to": True}
-    assert entry.data["changes"]["shipping_fee"] == {"from": "0.00", "to": "60"}
+    assert entry.data["changes"]["default_shipping_fee"] == {"from": None, "to": "60"}
     assert set(entry.data["changes"]) == set(body)
 
 
@@ -61,7 +63,8 @@ async def test_unchanged_values_are_not_audited(client: AsyncClient, owner_db: D
     owner = await register_with_store(client)
     before = assert_status(await client.get("/api/v1/stores/me", headers=owner.headers), 200)
     after = assert_status(
-        await patch_store(client, owner, {"name": before["name"], "shipping_fee": "0"}), 200
+        await patch_store(client, owner, {"name": before["name"], "default_shipping_fee": None}),
+        200,
     )
     assert after["updated_at"] == before["updated_at"]
     assert await audit_entries(owner_db, before["id"], "store.updated") == []

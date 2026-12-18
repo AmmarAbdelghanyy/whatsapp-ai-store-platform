@@ -19,6 +19,8 @@ async def find_store_id_by_owner(session: AsyncSession, owner_id: uuid.UUID) -> 
 async def get_store(
     session: AsyncSession, store_id: uuid.UUID, *, for_update: bool = False
 ) -> Store | None:
+    """for_update=True locks the row until the transaction ends, so changes to one store
+    happen one at a time."""
     return await session.get(Store, store_id, with_for_update=for_update)
 
 

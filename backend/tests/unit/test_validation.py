@@ -1,7 +1,5 @@
 """Input rules for sign-up and store creation."""
 
-from decimal import Decimal
-
 import pytest
 from pydantic import ValidationError
 
@@ -37,7 +35,6 @@ def test_store_defaults_and_normalisation() -> None:
     assert store.currency == "EGP"
     assert store.timezone == "UTC"
     assert store.business_type == "clothing"
-    assert store.shipping_fee == Decimal("0")
 
 
 @pytest.mark.parametrize(
@@ -48,8 +45,6 @@ def test_store_defaults_and_normalisation() -> None:
         {"currency": "E1"},
         {"timezone": "Mars/Olympus"},
         {"timezone": "../../etc/passwd"},
-        {"shipping_fee": "-1"},
-        {"shipping_fee": "1.234"},
         {"contact_phone": "call me"},
         {"contact_email": "nope"},
     ],

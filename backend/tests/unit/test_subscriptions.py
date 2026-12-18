@@ -3,7 +3,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from app.modules.stores.subscriptions import SubscriptionState, subscription_status
+from app.modules.stores.models import SubscriptionPlan
+from app.modules.stores.subscriptions import (
+    SubscriptionState,
+    add_months,
+    new_period,
+    subscription_status,
+)
 
 GRACE = timedelta(days=7)
 NOW = datetime(2027, 3, 15, 12, 0, tzinfo=UTC)
@@ -87,3 +93,66 @@ def test_new_period_after_a_gap_reactivates() -> None:
 def test_only_future_periods() -> None:
     status = subscription_status([Period("monthly", days(1), days(31))], NOW, GRACE)
     assert status.state is SubscriptionState.NONE
+
+
+@pytest.mark.parametrize(
+    ("start", "months", "end"),
+    [
+        (datetime(2027, 1, 15, 9, 30, tzinfo=UTC), 1, datetime(2027, 2, 15, 9, 30, tzinfo=UTC)),
+        (datetime(2027, 1, 31, tzinfo=UTC), 1, datetime(2027, 2, 28, tzinfo=UTC)),
+        (datetime(2028, 1, 31, tzinfo=UTC), 1, datetime(2028, 2, 29, tzinfo=UTC)),  # leap year
+        (datetime(2027, 12, 10, tzinfo=UTC), 1, datetime(2028, 1, 10, tzinfo=UTC)),
+        (datetime(2027, 3, 15, tzinfo=UTC), 12, datetime(2028, 3, 15, tzinfo=UTC)),
+        (datetime(2027, 8, 31, tzinfo=UTC), 18, datetime(2029, 2, 28, tzinfo=UTC)),
+    ],
+)
+def test_add_months(start: datetime, months: int, end: datetime) -> None:
+    assert add_months(start, months) == end
+
+
+def status_of(*periods: Period):
+    return subscription_status(list(periods), NOW, GRACE)
+
+
+def test_a_first_period_starts_now() -> None:
+    assert new_period(SubscriptionPlan.MONTHLY, current=status_of(), now=NOW) == (
+        NOW,
+        datetime(2027, 4, 15, 12, 0, tzinfo=UTC),
+    )
+
+
+def test_extending_an_active_subscription_joins_on_to_it() -> None:
+    current = status_of(Period("monthly", days(-20), days(10)))
+    start, end = new_period(SubscriptionPlan.YEARLY, current=current, now=NOW)
+    assert start == days(10)
+    assert end == add_months(days(10), 12)
+
+
+@pytest.mark.parametrize("ended", [-2, -30], ids=["in-grace", "expired"])
+def test_after_a_period_ended_the_new_one_starts_now(ended: int) -> None:
+    current = status_of(Period("monthly", days(ended - 30), days(ended)))
+    start, end = new_period(SubscriptionPlan.MONTHLY, current=current, now=NOW, count=3)
+    assert start == NOW
+    assert end == add_months(NOW, 3)
+
+
+def test_a_trial_lasts_a_number_of_days() -> None:
+    assert new_period(SubscriptionPlan.TRIAL, current=status_of(), now=NOW, days=14) == (
+        NOW,
+        days(14),
+    )
+
+
+@pytest.mark.parametrize(
+    ("plan", "options"),
+    [
+        (SubscriptionPlan.TRIAL, {}),
+        (SubscriptionPlan.TRIAL, {"days": 0}),
+        (SubscriptionPlan.TRIAL, {"days": 14, "count": 2}),
+        (SubscriptionPlan.MONTHLY, {"days": 30}),
+        (SubscriptionPlan.YEARLY, {"count": 0}),
+    ],
+)
+def test_period_lengths_are_checked(plan: SubscriptionPlan, options: dict) -> None:
+    with pytest.raises(ValueError):
+        new_period(plan, current=status_of(), now=NOW, **options)

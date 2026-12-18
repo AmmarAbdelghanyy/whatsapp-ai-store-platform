@@ -173,6 +173,13 @@ async def authenticate(db: Database, access_token: str) -> AuthenticatedUser:
     )
 
 
+async def find_user_id_by_email(db: Database, email: str) -> uuid.UUID | None:
+    """For operator commands, which name a store by its owner's email."""
+    async with db.system_transaction() as s:
+        user = await repository.get_user_by_email(s, email.strip().lower())
+    return user.id if user else None
+
+
 async def get_user(db: Database, user_id: uuid.UUID) -> User:
     async with db.system_transaction() as s:
         user = await repository.get_user(s, user_id)
