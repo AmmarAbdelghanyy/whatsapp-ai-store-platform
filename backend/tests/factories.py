@@ -25,6 +25,7 @@ from app.all_models import (
     ShippingZone,
     Store,
     User,
+    WhatsAppConnection,
 )
 from app.core.db import Database
 
@@ -280,3 +281,24 @@ async def add_order_for_variant(db: Database, store_id: uuid.UUID, variant_id: u
                 line_total=Decimal("100.00"),
             )
         )
+
+
+async def connect_whatsapp(
+    db: Database, store_id: uuid.UUID, *, status: str = "connected"
+) -> WhatsAppConnection:
+    """Gives a store a WhatsApp number, as claiming one with a code will (SRS 4.1)."""
+    now = datetime.now(UTC)
+    connection = WhatsAppConnection(
+        store_id=store_id,
+        phone_number=random_phone(),
+        phone_number_id=f"pnid-{uuid.uuid4().hex}",
+        waba_id="waba-test",
+        access_token_encrypted="encrypted-token",
+        connection_method="claim_code",
+        status=status,
+        connected_at=now,
+        disconnected_at=now if status == "disconnected" else None,
+    )
+    async with db.system_transaction() as s:
+        s.add(connection)
+    return connection

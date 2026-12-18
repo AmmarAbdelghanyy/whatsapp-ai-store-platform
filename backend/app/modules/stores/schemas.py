@@ -91,7 +91,8 @@ class StoreUpdate(PatchModel):
     working_hours: WorkingHours | None = None
     agent_enabled: bool | None = Field(
         default=None,
-        description="Turns the AI agent on or off. It also needs an active subscription.",
+        description="Turns the AI agent on or off. Switching it on needs a connected "
+        "WhatsApp number. The agent answers only while the subscription is active.",
     )
     default_shipping_fee: Money | None = Field(
         default=None,
