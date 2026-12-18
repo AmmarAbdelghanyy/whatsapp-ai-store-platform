@@ -89,7 +89,7 @@ All settings come from environment variables. Locally they live in a `.env` file
 |---|---|
 | `DATABASE_URL` | Connection for the API and worker, using the restricted role that is subject to RLS |
 | `MIGRATIONS_DATABASE_URL` | Connection for Alembic, using the owner role |
-| `JWT_SECRET` | Signs dashboard login tokens |
+| `JWT_SECRET` | Signs dashboard login tokens. The app refuses to start outside development without one |
 | `ACCESS_TOKEN_MINUTES`, `REFRESH_TOKEN_DAYS`, `REFRESH_COOKIE_SECURE` | Login token lifetimes and cookie setting |
 | `TOKEN_ENCRYPTION_KEY` | Encrypts each connection's WhatsApp access token in the database |
 | `WHATSAPP_APP_ID`, `WHATSAPP_APP_SECRET` | The team's Meta app; the secret verifies webhook signatures |

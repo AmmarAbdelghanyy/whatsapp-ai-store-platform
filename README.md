@@ -27,8 +27,9 @@ See [docs/architecture](docs/architecture/README.md) for the diagrams and decisi
 | Milestone (SRS v1.1 §11) | Status |
 |---|---|
 | 1. WhatsApp feasibility spike | For the team to do in Meta's dashboard ([checklist](docs/architecture/07-whatsapp.md#feasibility-spike-srs-milestone-1)) |
-| 2. Backend foundation and database design | Done: full schema (23 tables), row-level security, database rules for the order lifecycle and WhatsApp numbers, 84 tests |
-| 3. Authentication and tenant isolation | Next (database-level isolation already in place) |
+| 2. Backend foundation and database design | Done: full schema (23 tables), row-level security, database rules for the order lifecycle and WhatsApp numbers |
+| 3. Authentication and tenant isolation | Done: sign-up, login, refresh, logout, store creation, per-request store isolation, operator commands for subscriptions |
+| 4. Store, product, and shipping-zone management | Next |
 
 ## Run locally
 

@@ -75,7 +75,7 @@ flowchart LR
 
 | Module | Owns tables | Responsibility |
 |---|---|---|
-| `identity` | `users` | Registration, login, JWT tokens, password hashing |
+| `identity` | `users`, `auth_sessions` | Registration, login, JWT tokens, refresh and logout, password hashing |
 | `stores` | `stores`, `subscriptions` | Store profile, working hours, currency, agent on/off switch (only with a connected number), subscription status and grace period, operator activation and extension |
 | `shipping` | `shipping_zones` | Governorate list, the store's shipping zones, default fee and free-shipping threshold, and the fee quote that orders and the agent use (SRS §4.6.5) |
 | `catalog` | `products`, `product_variants`, `inventory_movements` | Products and variants (size, colour), prices, stock changes, product search, low-stock detection |

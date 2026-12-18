@@ -1,6 +1,6 @@
 # 06 · File structure
 
-One repository (a monorepo) holds the backend, the dashboard, the deployment files and the documentation. This is the **planned** layout. Folders are created as each milestone starts (milestone numbers as in SRS v1.1 §11). Milestone 2 created `backend/` (core, every module's `models.py`, migrations, tests), `deploy/postgres/` and `docker-compose.yml`.
+One repository (a monorepo) holds the backend, the dashboard, the deployment files and the documentation. This is the **planned** layout. Folders are created as each milestone starts (milestone numbers as in SRS v1.1 §11). Milestone 2 created `backend/` (core, every module's `models.py`, migrations, tests), `deploy/postgres/` and `docker-compose.yml`. Milestone 3 added `core/security.py`, `core/errors.py`, `api/deps.py`, `api/routes.py`, `ops/` (operator commands), and the full module files for `identity` and `stores`.
 
 ```text
 whatsapp-ai-store-platform/

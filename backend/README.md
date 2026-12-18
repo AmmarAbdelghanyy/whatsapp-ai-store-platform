@@ -40,6 +40,67 @@ Settings come from environment variables or a `.env` file in the repository root
 
 Integration tests use the separate `wastore_test` database and rebuild its schema on every run. If PostgreSQL isn't running they are skipped with a message.
 
+## API
+
+Interactive documentation runs at http://localhost:8000/docs while the server is running.
+
+| Endpoint | Login needed | What it does |
+|---|---|---|
+| `POST /api/v1/auth/register` | No | Creates an owner account and logs it in |
+| `POST /api/v1/auth/login` | No | Logs in with email and password |
+| `POST /api/v1/auth/refresh` | Refresh cookie | Gives a new access token and a new refresh cookie |
+| `POST /api/v1/auth/logout` | Refresh cookie | Ends this login session |
+| `GET /api/v1/auth/me` | Yes | The logged-in owner, and their `store_id` (null until the store is created) |
+| `POST /api/v1/stores` | Yes | Creates the owner's store (one per account) |
+| `GET /api/v1/stores/me` | Yes, and a store | The store profile and its subscription status |
+| `GET /health/live`, `GET /health/ready` | No | Process and database health |
+
+Errors look like `{"detail": "Incorrect email or password.", "code": "invalid_credentials"}`. The dashboard can rely on `code`.
+
+### How login works
+
+1. **Register or log in.** The response has a short-lived **access token** (15 minutes). The response also sets a **refresh token** in an `HttpOnly`, `Secure`, `SameSite=Strict` cookie that the browser only sends to `/api/v1/auth`.
+2. **Call the API** with `Authorization: Bearer <access token>`.
+3. **When the access token expires**, call `POST /api/v1/auth/refresh`. This gives a new access token and replaces the refresh cookie. Each refresh token works once.
+4. **Logout** revokes the login session, so its access tokens stop working at once and not after 15 minutes.
+
+Each request checks that the login session is still valid and that the account is active. Passwords are hashed with Argon2. Only a SHA-256 hash of each refresh token is stored.
+
+### How a request gets its store
+
+Store endpoints declare the `CurrentStoreDep` dependency (in `app/api/deps.py`). It:
+
+1. checks the access token and loads the owner,
+2. looks up the owner's store in the database (never from the request body or URL),
+3. sets the store context until the request ends.
+
+Services then open `db.store_transaction()` without passing a store id, so row-level security limits every query to that store. `tests/integration/test_request_isolation.py` checks this through the real API, including concurrent requests from two stores.
+
+```python
+@router.get("/products")
+async def list_products(_: CurrentStoreDep, db: DbDep) -> list[ProductOut]:
+    return await catalog_service.list_products(db)  # only this store's products
+```
+
+### Subscriptions
+
+There is no billing and no automatic trial in the MVP: a platform operator activates and extends subscriptions with the operator commands below (SRS 3.3, 4.12). A new store starts with state `none`, so its dashboard works but the AI agent doesn't answer yet.
+
+After a subscription ends, the store is in a grace period for `SUBSCRIPTION_GRACE_DAYS` (7). During that time the AI agent still answers. After it, the agent is off. The owner keeps dashboard access throughout, and reactivating loses no data. `GET /api/v1/stores/me` shows `state` (`active`, `grace`, `expired` or `none`) and `agent_allowed`.
+
+### Operator commands
+
+The MVP has no admin dashboard, so a team member runs these from `backend/`. They use `DATABASE_URL` and write every change to the store's audit log with actor `operator`.
+
+```bash
+uv run python -m app.ops subscription show --owner-email owner@example.com
+uv run python -m app.ops subscription extend --owner-email owner@example.com --plan monthly
+uv run python -m app.ops subscription extend --store-id <store id> --plan yearly --count 2
+uv run python -m app.ops subscription extend --owner-email owner@example.com --plan trial --days 14
+```
+
+While a store is active, a new period joins on to the current one, so no day is lost. If it is in its grace period or expired, the new period starts now. Commands for WhatsApp numbers and claim codes come with the WhatsApp milestone ([07 WhatsApp](../docs/architecture/07-whatsapp.md)).
+
 ## Database
 
 Two database roles, created by `deploy/postgres/init/`:
@@ -107,6 +168,7 @@ The tests are in `tests/integration/test_constraints.py`, `test_order_lifecycle_
 app/
 ├── main.py            API entry point
 ├── all_models.py      imports every model (for Alembic and tests)
+├── ops/               operator commands: python -m app.ops
 ├── core/              config, database, store context, ORM helpers, governorates
 ├── api/               health checks (more routers come per module)
 ├── modules/           one folder per business module, each with models.py

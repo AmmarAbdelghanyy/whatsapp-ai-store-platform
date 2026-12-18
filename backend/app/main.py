@@ -6,6 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.api import health
+from app.api.errors import register_error_handlers
+from app.api.routes import api_router
 from app.core.db import get_database
 
 
@@ -16,8 +18,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="WhatsApp AI Store Platform", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="WhatsApp AI Store Platform", version="0.2.0", lifespan=lifespan)
+    register_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(api_router)
     return app
 
 
