@@ -93,7 +93,7 @@ flowchart LR
 ## Dependency rules
 
 1. **Entry points call services.** Routers, agent tools and jobs never run queries themselves.
-2. **Modules talk through services.** `orders` calls `catalog.service.reserve_stock()`; it never touches the catalog tables directly.
+2. **Modules talk through services.** `orders` calls `catalog.service.take_stock()` when it creates an order; it never touches the catalog tables directly.
 3. **`channels` and `agent` never import each other.** `conversations` connects them: it receives normalized messages from a channel, decides who answers, and sends replies back through the channel interface.
 4. **Services take the current store from `TenantContext`.** They don't accept a `store_id` from callers outside `core`.
 5. **`core` depends on nothing else.** It doesn't import modules, channels or the agent.
