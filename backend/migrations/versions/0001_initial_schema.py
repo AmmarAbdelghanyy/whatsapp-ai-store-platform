@@ -19,8 +19,9 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 # Tables that hold one store's data. Each gets row-level security below.
-# users, auth_sessions, stores, subscriptions and whatsapp_accounts are deliberately not
-# here: they are read before the store is known (login, webhook routing).
+# users, auth_sessions, stores, subscriptions, whatsapp_connections, claim_codes and
+# whatsapp_templates are deliberately not here: they are read before the store is known
+# (login, webhook routing, claiming a number) or are shared platform data.
 TENANT_TABLES = (
     "audit_logs",
     "conversations",
@@ -37,6 +38,7 @@ TENANT_TABLES = (
     "pending_actions",
     "product_variants",
     "products",
+    "shipping_zones",
 )
 
 
@@ -88,6 +90,53 @@ def upgrade() -> None:
         sa.UniqueConstraint("email", name=op.f("uq_users_email")),
     )
     op.create_table(
+        "whatsapp_templates",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("waba_id", sa.Text(), nullable=False),
+        sa.Column("purpose", sa.Text(), nullable=False),
+        sa.Column("name", sa.Text(), nullable=False),
+        sa.Column("language", sa.Text(), nullable=False),
+        sa.Column("category", sa.Text(), server_default="utility", nullable=False),
+        sa.Column("body", sa.Text(), nullable=False),
+        sa.Column("status", sa.Text(), server_default="pending", nullable=False),
+        sa.Column("meta_template_id", sa.Text(), nullable=True),
+        sa.Column("rejection_reason", sa.Text(), nullable=True),
+        sa.Column("synced_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "category IN ('utility')", name=op.f("ck_whatsapp_templates_category_valid")
+        ),
+        sa.CheckConstraint(
+            "purpose IN ('order_confirmed', 'order_shipped', 'order_delivered', 'order_cancelled', 'order_rejected')",
+            name=op.f("ck_whatsapp_templates_purpose_valid"),
+        ),
+        sa.CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected', 'paused', 'disabled')",
+            name=op.f("ck_whatsapp_templates_status_valid"),
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_whatsapp_templates")),
+        sa.UniqueConstraint(
+            "waba_id", "name", "language", name=op.f("uq_whatsapp_templates_waba_id_name_language")
+        ),
+        sa.UniqueConstraint(
+            "waba_id",
+            "purpose",
+            "language",
+            name=op.f("uq_whatsapp_templates_waba_id_purpose_language"),
+        ),
+    )
+    op.create_table(
         "auth_sessions",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("user_id", sa.Uuid(), nullable=False),
@@ -132,9 +181,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.Column("agent_enabled", sa.Boolean(), server_default="false", nullable=False),
-        sa.Column(
-            "shipping_fee", sa.Numeric(precision=12, scale=2), server_default="0", nullable=False
-        ),
+        sa.Column("default_shipping_fee", sa.Numeric(precision=12, scale=2), nullable=True),
+        sa.Column("free_shipping_threshold", sa.Numeric(precision=12, scale=2), nullable=True),
         sa.Column("low_stock_threshold", sa.Integer(), server_default="3", nullable=False),
         sa.Column("last_order_number", sa.Integer(), server_default="0", nullable=False),
         sa.Column(
@@ -151,12 +199,19 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("currency ~ '^[A-Z]{3}$'", name=op.f("ck_stores_currency_iso_code")),
         sa.CheckConstraint(
+            "default_shipping_fee IS NULL OR default_shipping_fee >= 0",
+            name=op.f("ck_stores_default_shipping_fee_non_negative"),
+        ),
+        sa.CheckConstraint(
+            "free_shipping_threshold IS NULL OR free_shipping_threshold >= 0",
+            name=op.f("ck_stores_free_shipping_threshold_non_negative"),
+        ),
+        sa.CheckConstraint(
             "last_order_number >= 0", name=op.f("ck_stores_last_order_number_non_negative")
         ),
         sa.CheckConstraint(
             "low_stock_threshold >= 0", name=op.f("ck_stores_low_stock_threshold_non_negative")
         ),
-        sa.CheckConstraint("shipping_fee >= 0", name=op.f("ck_stores_shipping_fee_non_negative")),
         sa.ForeignKeyConstraint(
             ["owner_id"], ["users.id"], name=op.f("fk_stores_owner_id_users"), ondelete="RESTRICT"
         ),
@@ -182,7 +237,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "actor_type IN ('owner', 'agent', 'customer', 'system')",
+            "actor_type IN ('owner', 'agent', 'customer', 'operator', 'system')",
             name=op.f("ck_audit_logs_actor_type_valid"),
         ),
         sa.ForeignKeyConstraint(
@@ -219,6 +274,7 @@ def upgrade() -> None:
         sa.Column("store_id", sa.Uuid(), nullable=False),
         sa.Column("wa_phone", sa.Text(), nullable=False),
         sa.Column("name", sa.Text(), nullable=True),
+        sa.Column("transactional_opt_in_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -301,7 +357,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "type IN ('new_order', 'handoff', 'low_stock', 'subscription_expiring', 'subscription_expired')",
+            "type IN ('new_order', 'handoff', 'low_stock', 'subscription_expiring', 'subscription_expired', 'agent_disabled', 'message_not_sent', 'whatsapp_disconnected')",
             name=op.f("ck_notifications_type_valid"),
         ),
         sa.ForeignKeyConstraint(
@@ -363,6 +419,54 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_products_store_id"), "products", ["store_id"], unique=False)
     op.create_table(
+        "shipping_zones",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("store_id", sa.Uuid(), nullable=False),
+        sa.Column("governorate", sa.Text(), nullable=False),
+        sa.Column("fee", sa.Numeric(precision=12, scale=2), nullable=False),
+        sa.Column("delivery_days_min", sa.Integer(), nullable=True),
+        sa.Column("delivery_days_max", sa.Integer(), nullable=True),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.Column(
+            "updated_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "governorate IN ('cairo', 'giza', 'alexandria', 'qalyubia', 'port_said', 'suez', 'ismailia', 'damietta', 'dakahlia', 'sharqia', 'gharbia', 'monufia', 'beheira', 'kafr_el_sheikh', 'faiyum', 'beni_suef', 'minya', 'asyut', 'sohag', 'qena', 'luxor', 'aswan', 'red_sea', 'new_valley', 'matrouh', 'north_sinai', 'south_sinai')",
+            name=op.f("ck_shipping_zones_governorate_valid"),
+        ),
+        sa.CheckConstraint(
+            "(delivery_days_min IS NULL) = (delivery_days_max IS NULL)",
+            name=op.f("ck_shipping_zones_delivery_days_both_or_neither"),
+        ),
+        sa.CheckConstraint(
+            "delivery_days_min >= 0 AND delivery_days_max >= delivery_days_min",
+            name=op.f("ck_shipping_zones_delivery_days_range"),
+        ),
+        sa.CheckConstraint("fee >= 0", name=op.f("ck_shipping_zones_fee_non_negative")),
+        sa.ForeignKeyConstraint(
+            ["store_id"],
+            ["stores.id"],
+            name=op.f("fk_shipping_zones_store_id_stores"),
+            ondelete="CASCADE",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_shipping_zones")),
+        sa.UniqueConstraint(
+            "store_id", "governorate", name=op.f("uq_shipping_zones_store_id_governorate")
+        ),
+        info={"tenant_scoped": True},
+    )
+    op.create_index(
+        op.f("ix_shipping_zones_store_id"), "shipping_zones", ["store_id"], unique=False
+    )
+    op.create_table(
         "subscriptions",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
         sa.Column("store_id", sa.Uuid(), nullable=False),
@@ -396,14 +500,20 @@ def upgrade() -> None:
     )
     op.create_index(op.f("ix_subscriptions_store_id"), "subscriptions", ["store_id"], unique=False)
     op.create_table(
-        "whatsapp_accounts",
+        "whatsapp_connections",
         sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
-        sa.Column("store_id", sa.Uuid(), nullable=False),
+        sa.Column("store_id", sa.Uuid(), nullable=True),
+        sa.Column("phone_number", sa.Text(), nullable=False),
         sa.Column("phone_number_id", sa.Text(), nullable=False),
-        sa.Column("waba_id", sa.Text(), nullable=True),
-        sa.Column("display_phone_number", sa.Text(), nullable=True),
-        sa.Column("access_token_encrypted", sa.Text(), nullable=True),
-        sa.Column("status", sa.Text(), server_default="pending", nullable=False),
+        sa.Column("waba_id", sa.Text(), nullable=False),
+        sa.Column("meta_business_id", sa.Text(), nullable=True),
+        sa.Column("display_name", sa.Text(), nullable=True),
+        sa.Column("access_token_encrypted", sa.Text(), nullable=False),
+        sa.Column("token_expires_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("connection_method", sa.Text(), nullable=False),
+        sa.Column("status", sa.Text(), server_default="available", nullable=False),
+        sa.Column("connected_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("disconnected_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -417,18 +527,79 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "status IN ('pending', 'active', 'disabled')",
-            name=op.f("ck_whatsapp_accounts_status_valid"),
+            "(status = 'available') = (store_id IS NULL)",
+            name=op.f("ck_whatsapp_connections_store_matches_status"),
+        ),
+        sa.CheckConstraint(
+            "connection_method IN ('claim_code', 'embedded_signup')",
+            name=op.f("ck_whatsapp_connections_connection_method_valid"),
+        ),
+        sa.CheckConstraint(
+            "phone_number ~ '^[0-9]{6,20}$'",
+            name=op.f("ck_whatsapp_connections_phone_number_digits"),
+        ),
+        sa.CheckConstraint(
+            "status <> 'available' OR connection_method = 'claim_code'",
+            name=op.f("ck_whatsapp_connections_only_claim_code_numbers_wait"),
+        ),
+        sa.CheckConstraint(
+            "status <> 'connected' OR connected_at IS NOT NULL",
+            name=op.f("ck_whatsapp_connections_connected_at_set"),
+        ),
+        sa.CheckConstraint(
+            "status IN ('available', 'connected', 'disconnected')",
+            name=op.f("ck_whatsapp_connections_status_valid"),
         ),
         sa.ForeignKeyConstraint(
             ["store_id"],
             ["stores.id"],
-            name=op.f("fk_whatsapp_accounts_store_id_stores"),
+            name=op.f("fk_whatsapp_connections_store_id_stores"),
+            ondelete="RESTRICT",
+        ),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_whatsapp_connections")),
+        sa.UniqueConstraint("phone_number", name=op.f("uq_whatsapp_connections_phone_number")),
+        sa.UniqueConstraint(
+            "phone_number_id", name=op.f("uq_whatsapp_connections_phone_number_id")
+        ),
+        sa.UniqueConstraint("store_id", name=op.f("uq_whatsapp_connections_store_id")),
+    )
+    op.create_table(
+        "claim_codes",
+        sa.Column("id", sa.Uuid(), server_default=sa.text("gen_random_uuid()"), nullable=False),
+        sa.Column("connection_id", sa.Uuid(), nullable=False),
+        sa.Column("code_hash", sa.Text(), nullable=False),
+        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("used_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("failed_attempts", sa.Integer(), server_default="0", nullable=False),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.text("now()"),
+            nullable=False,
+        ),
+        sa.CheckConstraint(
+            "expires_at > created_at", name=op.f("ck_claim_codes_expires_after_creation")
+        ),
+        sa.CheckConstraint(
+            "failed_attempts >= 0", name=op.f("ck_claim_codes_failed_attempts_non_negative")
+        ),
+        sa.ForeignKeyConstraint(
+            ["connection_id"],
+            ["whatsapp_connections.id"],
+            name=op.f("fk_claim_codes_connection_id_whatsapp_connections"),
             ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint("id", name=op.f("pk_whatsapp_accounts")),
-        sa.UniqueConstraint("phone_number_id", name=op.f("uq_whatsapp_accounts_phone_number_id")),
-        sa.UniqueConstraint("store_id", name=op.f("uq_whatsapp_accounts_store_id")),
+        sa.PrimaryKeyConstraint("id", name=op.f("pk_claim_codes")),
+    )
+    op.create_index(
+        op.f("ix_claim_codes_connection_id"), "claim_codes", ["connection_id"], unique=False
+    )
+    op.create_index(
+        "uq_claim_codes_one_open_per_connection",
+        "claim_codes",
+        ["connection_id"],
+        unique=True,
+        postgresql_where=sa.text("used_at IS NULL"),
     )
     op.create_table(
         "conversations",
@@ -436,7 +607,7 @@ def upgrade() -> None:
         sa.Column("store_id", sa.Uuid(), nullable=False),
         sa.Column("customer_id", sa.Uuid(), nullable=False),
         sa.Column("channel", sa.Text(), nullable=False),
-        sa.Column("mode", sa.Text(), server_default="agent", nullable=False),
+        sa.Column("ai_paused", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("last_message_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_customer_message_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
@@ -452,9 +623,8 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "channel IN ('whatsapp', 'playground')", name=op.f("ck_conversations_channel_valid")
+            "channel IN ('whatsapp', 'simulator')", name=op.f("ck_conversations_channel_valid")
         ),
-        sa.CheckConstraint("mode IN ('agent', 'human')", name=op.f("ck_conversations_mode_valid")),
         sa.ForeignKeyConstraint(
             ["store_id", "customer_id"],
             ["customers.store_id", "customers.id"],
@@ -492,7 +662,7 @@ def upgrade() -> None:
         sa.Column("label", sa.Text(), nullable=True),
         sa.Column("recipient_name", sa.Text(), nullable=True),
         sa.Column("phone", sa.Text(), nullable=True),
-        sa.Column("city", sa.Text(), nullable=False),
+        sa.Column("governorate", sa.Text(), nullable=False),
         sa.Column("area", sa.Text(), nullable=True),
         sa.Column("address_line", sa.Text(), nullable=False),
         sa.Column("notes", sa.Text(), nullable=True),
@@ -508,6 +678,10 @@ def upgrade() -> None:
             sa.DateTime(timezone=True),
             server_default=sa.text("now()"),
             nullable=False,
+        ),
+        sa.CheckConstraint(
+            "governorate IN ('cairo', 'giza', 'alexandria', 'qalyubia', 'port_said', 'suez', 'ismailia', 'damietta', 'dakahlia', 'sharqia', 'gharbia', 'monufia', 'beheira', 'kafr_el_sheikh', 'faiyum', 'beni_suef', 'minya', 'asyut', 'sohag', 'qena', 'luxor', 'aswan', 'red_sea', 'new_valley', 'matrouh', 'north_sinai', 'south_sinai')",
+            name=op.f("ck_customer_addresses_governorate_valid"),
         ),
         sa.ForeignKeyConstraint(
             ["store_id", "customer_id"],
@@ -589,6 +763,7 @@ def upgrade() -> None:
         sa.Column("price", sa.Numeric(precision=12, scale=2), nullable=True),
         sa.Column("stock_quantity", sa.Integer(), server_default="0", nullable=False),
         sa.Column("is_active", sa.Boolean(), server_default="true", nullable=False),
+        sa.Column("position", sa.Integer(), server_default="0", nullable=False),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -604,6 +779,7 @@ def upgrade() -> None:
         sa.CheckConstraint(
             "jsonb_typeof(options) = 'object'", name=op.f("ck_product_variants_options_is_object")
         ),
+        sa.CheckConstraint("position >= 0", name=op.f("ck_product_variants_position_non_negative")),
         sa.CheckConstraint(
             "price IS NULL OR price >= 0", name=op.f("ck_product_variants_price_non_negative")
         ),
@@ -662,7 +838,7 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "reason IN ('customer_request', 'agent_unresolved', 'needs_human', 'guardrail', 'owner_takeover')",
+            "reason IN ('customer_request', 'agent_unresolved', 'needs_human', 'guardrail', 'agent_error', 'no_delivery', 'owner_takeover')",
             name=op.f("ck_handoffs_reason_valid"),
         ),
         sa.CheckConstraint("status IN ('open', 'resolved')", name=op.f("ck_handoffs_status_valid")),
@@ -709,6 +885,8 @@ def upgrade() -> None:
         ),
         sa.Column("channel_message_id", sa.Text(), nullable=True),
         sa.Column("delivery_status", sa.Text(), nullable=True),
+        sa.Column("status_updated_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("delivery_error", sa.Text(), nullable=True),
         sa.Column("sent_by_user_id", sa.Uuid(), nullable=True),
         sa.Column(
             "created_at",
@@ -717,8 +895,12 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "delivery_status IN ('queued', 'sent', 'delivered', 'read', 'failed')",
+            "delivery_status IN ('queued', 'sent', 'delivered', 'read', 'failed', 'skipped')",
             name=op.f("ck_messages_delivery_status_valid"),
+        ),
+        sa.CheckConstraint(
+            "direction = 'outbound' OR delivery_status IS NULL",
+            name=op.f("ck_messages_delivery_status_outbound_only"),
         ),
         sa.CheckConstraint(
             "direction IN ('inbound', 'outbound')", name=op.f("ck_messages_direction_valid")
@@ -768,7 +950,7 @@ def upgrade() -> None:
         sa.Column("store_id", sa.Uuid(), nullable=False),
         sa.Column("customer_id", sa.Uuid(), nullable=False),
         sa.Column("order_number", sa.Integer(), nullable=False),
-        sa.Column("status", sa.Text(), server_default="placed", nullable=False),
+        sa.Column("status", sa.Text(), server_default="new", nullable=False),
         sa.Column("payment_method", sa.Text(), server_default="cod", nullable=False),
         sa.Column("source", sa.Text(), nullable=False),
         sa.Column("currency", sa.String(length=3), nullable=False),
@@ -777,12 +959,18 @@ def upgrade() -> None:
             "shipping_fee", sa.Numeric(precision=12, scale=2), server_default="0", nullable=False
         ),
         sa.Column("total", sa.Numeric(precision=12, scale=2), nullable=False),
+        sa.Column("delivery_governorate", sa.Text(), nullable=False),
         sa.Column("delivery_address", postgresql.JSONB(astext_type=sa.Text()), nullable=False),
         sa.Column("notes", sa.Text(), nullable=True),
         sa.Column("conversation_id", sa.Uuid(), nullable=True),
         sa.Column("idempotency_key", sa.Text(), nullable=True),
+        sa.Column("confirmed_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("shipped_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("delivered_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("cancelled_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("cancel_reason", sa.Text(), nullable=True),
+        sa.Column("rejected_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("cancelled_by", sa.Text(), nullable=True),
+        sa.Column("status_reason", sa.Text(), nullable=True),
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
@@ -796,15 +984,42 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "(status = 'cancelled') = (cancelled_at IS NOT NULL)",
-            name=op.f("ck_orders_cancelled_at_matches_status"),
+            "(status = 'cancelled') = (cancelled_at IS NOT NULL) AND (status = 'cancelled') = (cancelled_by IS NOT NULL)",
+            name=op.f("ck_orders_cancelled_matches_status"),
+        ),
+        sa.CheckConstraint(
+            "(status = 'delivered') = (delivered_at IS NOT NULL)",
+            name=op.f("ck_orders_delivered_at_matches_status"),
+        ),
+        sa.CheckConstraint(
+            "(status = 'rejected') = (rejected_at IS NOT NULL)",
+            name=op.f("ck_orders_rejected_at_matches_status"),
+        ),
+        sa.CheckConstraint(
+            "(status IN ('shipped', 'delivered')) = (shipped_at IS NOT NULL)",
+            name=op.f("ck_orders_shipped_at_matches_status"),
+        ),
+        sa.CheckConstraint(
+            "(status NOT IN ('confirmed', 'shipped', 'delivered') OR confirmed_at IS NOT NULL) AND (status NOT IN ('new', 'rejected') OR confirmed_at IS NULL)",
+            name=op.f("ck_orders_confirmed_at_matches_status"),
+        ),
+        sa.CheckConstraint(
+            "cancelled_by IN ('customer', 'owner')", name=op.f("ck_orders_cancelled_by_valid")
+        ),
+        sa.CheckConstraint(
+            "cancelled_by IS DISTINCT FROM 'customer' OR confirmed_at IS NULL",
+            name=op.f("ck_orders_customer_cancels_only_new"),
+        ),
+        sa.CheckConstraint(
+            "delivery_governorate IN ('cairo', 'giza', 'alexandria', 'qalyubia', 'port_said', 'suez', 'ismailia', 'damietta', 'dakahlia', 'sharqia', 'gharbia', 'monufia', 'beheira', 'kafr_el_sheikh', 'faiyum', 'beni_suef', 'minya', 'asyut', 'sohag', 'qena', 'luxor', 'aswan', 'red_sea', 'new_valley', 'matrouh', 'north_sinai', 'south_sinai')",
+            name=op.f("ck_orders_delivery_governorate_valid"),
         ),
         sa.CheckConstraint(
             "payment_method IN ('cod')", name=op.f("ck_orders_payment_method_valid")
         ),
         sa.CheckConstraint("source IN ('agent', 'owner')", name=op.f("ck_orders_source_valid")),
         sa.CheckConstraint(
-            "status IN ('placed', 'processing', 'shipped', 'delivered', 'cancelled')",
+            "status IN ('new', 'confirmed', 'shipped', 'delivered', 'cancelled', 'rejected')",
             name=op.f("ck_orders_status_valid"),
         ),
         sa.CheckConstraint("order_number > 0", name=op.f("ck_orders_order_number_positive")),
@@ -862,11 +1077,11 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.CheckConstraint(
-            "actor_type IN ('owner', 'agent', 'customer', 'system')",
+            "actor_type IN ('owner', 'agent', 'customer', 'operator', 'system')",
             name=op.f("ck_inventory_movements_actor_type_valid"),
         ),
         sa.CheckConstraint(
-            "reason IN ('initial', 'restock', 'adjustment', 'order_placed', 'order_modified', 'order_cancelled')",
+            "reason IN ('initial', 'restock', 'adjustment', 'order_placed', 'order_modified', 'order_cancelled', 'order_rejected')",
             name=op.f("ck_inventory_movements_reason_valid"),
         ),
         sa.CheckConstraint("delta <> 0", name=op.f("ck_inventory_movements_delta_not_zero")),
@@ -1080,9 +1295,18 @@ def downgrade() -> None:
     op.drop_index(op.f("ix_conversations_store_id_last_message_at"), table_name="conversations")
     op.drop_index(op.f("ix_conversations_store_id"), table_name="conversations")
     op.drop_table("conversations")
-    op.drop_table("whatsapp_accounts")
+    op.drop_index(
+        "uq_claim_codes_one_open_per_connection",
+        table_name="claim_codes",
+        postgresql_where=sa.text("used_at IS NULL"),
+    )
+    op.drop_index(op.f("ix_claim_codes_connection_id"), table_name="claim_codes")
+    op.drop_table("claim_codes")
+    op.drop_table("whatsapp_connections")
     op.drop_index(op.f("ix_subscriptions_store_id"), table_name="subscriptions")
     op.drop_table("subscriptions")
+    op.drop_index(op.f("ix_shipping_zones_store_id"), table_name="shipping_zones")
+    op.drop_table("shipping_zones")
     op.drop_index(op.f("ix_products_store_id"), table_name="products")
     op.drop_table("products")
     op.drop_index(op.f("ix_notifications_store_id_created_at"), table_name="notifications")
@@ -1099,6 +1323,7 @@ def downgrade() -> None:
     op.drop_table("stores")
     op.drop_index(op.f("ix_auth_sessions_user_id"), table_name="auth_sessions")
     op.drop_table("auth_sessions")
+    op.drop_table("whatsapp_templates")
     op.drop_table("users")
     # ### end Alembic commands ###
 

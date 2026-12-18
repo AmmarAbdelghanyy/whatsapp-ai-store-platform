@@ -50,6 +50,9 @@ class ProductVariant(UUIDPrimaryKey, StoreScoped, Timestamps, Base):
     price: Mapped[Decimal | None]
     stock_quantity: Mapped[int] = mapped_column(default=0, server_default="0")
     is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
+    # Display order within the product: sizes are listed as the owner added them
+    # (S, M, L, XL), not alphabetically.
+    position: Mapped[int] = mapped_column(default=0, server_default="0")
 
     __table_args__ = tenant_table_args(
         same_store_fk("product_id", "products", ondelete="CASCADE"),
@@ -64,6 +67,7 @@ class ProductVariant(UUIDPrimaryKey, StoreScoped, Timestamps, Base):
         CheckConstraint("jsonb_typeof(options) = 'object'", name="options_is_object"),
         CheckConstraint("price IS NULL OR price >= 0", name="price_non_negative"),
         CheckConstraint("stock_quantity >= 0", name="stock_non_negative"),
+        CheckConstraint("position >= 0", name="position_non_negative"),
         referenced=True,
     )
 
@@ -72,9 +76,12 @@ class InventoryReason(StrEnum):
     INITIAL = "initial"
     RESTOCK = "restock"
     ADJUSTMENT = "adjustment"
+    # Orders reduce stock when they are created and give it back when they are
+    # cancelled or rejected (SRS 4.6.3).
     ORDER_PLACED = "order_placed"
     ORDER_MODIFIED = "order_modified"
     ORDER_CANCELLED = "order_cancelled"
+    ORDER_REJECTED = "order_rejected"
 
 
 class InventoryMovement(UUIDPrimaryKey, StoreScoped, CreatedAt, Base):

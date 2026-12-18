@@ -30,16 +30,28 @@ class Store(UUIDPrimaryKey, Timestamps, Base):
     timezone: Mapped[str] = mapped_column(default="UTC", server_default="UTC")
     # Example: {"mon": [["10:00", "22:00"]], "fri": []}
     working_hours: Mapped[dict[str, Any]] = mapped_column(default=dict, server_default="{}")
+    # The owner's switch. It can only be turned on while the store's WhatsApp number is
+    # connected (SRS 4.1), and the agent only answers while the subscription allows it.
     agent_enabled: Mapped[bool] = mapped_column(default=False, server_default="false")
-    # Flat delivery fee added to every order until a zone-based model is decided.
-    shipping_fee: Mapped[Decimal] = mapped_column(default=Decimal("0"), server_default="0")
+    # Shipping (SRS 4.6.5): the fee for governorates without a shipping zone. Empty means
+    # the store doesn't deliver outside its zones.
+    default_shipping_fee: Mapped[Decimal | None]
+    # Orders whose subtotal reaches this ship free. Empty means shipping is never free.
+    free_shipping_threshold: Mapped[Decimal | None]
     low_stock_threshold: Mapped[int] = mapped_column(default=3, server_default="3")
     # Last per-store order number handed out; incremented under a row lock.
     last_order_number: Mapped[int] = mapped_column(default=0, server_default="0")
 
     __table_args__ = (
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso_code"),
-        CheckConstraint("shipping_fee >= 0", name="shipping_fee_non_negative"),
+        CheckConstraint(
+            "default_shipping_fee IS NULL OR default_shipping_fee >= 0",
+            name="default_shipping_fee_non_negative",
+        ),
+        CheckConstraint(
+            "free_shipping_threshold IS NULL OR free_shipping_threshold >= 0",
+            name="free_shipping_threshold_non_negative",
+        ),
         CheckConstraint("low_stock_threshold >= 0", name="low_stock_threshold_non_negative"),
         CheckConstraint("last_order_number >= 0", name="last_order_number_non_negative"),
     )
@@ -52,8 +64,9 @@ class SubscriptionPlan(StrEnum):
 
 
 class Subscription(UUIDPrimaryKey, Timestamps, Base):
-    """One paid (or trial) period. The latest period decides whether the agent may run.
-    Not under RLS: the subscription check runs before store data is loaded."""
+    """One period of service, activated or extended by the platform operator (SRS 4.12).
+    The latest period decides whether the agent may run. Not under RLS: the subscription
+    check runs before store data is loaded."""
 
     __tablename__ = "subscriptions"
 

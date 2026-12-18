@@ -113,4 +113,6 @@ class ActorType(StrEnum):
     OWNER = "owner"
     AGENT = "agent"
     CUSTOMER = "customer"
+    # A platform team member using the operator commands (SRS 3.3).
+    OPERATOR = "operator"
     SYSTEM = "system"

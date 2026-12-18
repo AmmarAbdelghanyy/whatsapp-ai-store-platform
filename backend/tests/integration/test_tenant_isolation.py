@@ -33,6 +33,7 @@ STORE_TABLES = [
     "pending_actions",
     "product_variants",
     "products",
+    "shipping_zones",
 ]
 
 

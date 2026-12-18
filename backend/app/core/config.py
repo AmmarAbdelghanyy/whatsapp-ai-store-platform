@@ -24,7 +24,7 @@ class Settings(BaseSettings):
         "postgresql+asyncpg://postgres:postgres@localhost:5432/wastore_test"
     )
 
-    # Days the agent keeps answering after a subscription ends (SRS 4.11).
+    # Days the agent keeps answering after a subscription ends (SRS 4.12).
     subscription_grace_days: int = 7
 
 

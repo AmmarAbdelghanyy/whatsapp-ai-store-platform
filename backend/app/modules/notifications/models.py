@@ -9,13 +9,17 @@ from app.core.orm import Base, CreatedAt, StoreScoped, UUIDPrimaryKey, check_in,
 
 
 class NotificationType(StrEnum):
-    """The events from SRS 4.10."""
+    """The events from SRS 4.11."""
 
     NEW_ORDER = "new_order"
     HANDOFF = "handoff"
     LOW_STOCK = "low_stock"
     SUBSCRIPTION_EXPIRING = "subscription_expiring"
     SUBSCRIPTION_EXPIRED = "subscription_expired"
+    # Not in the SRS 4.11 table, but SRS 4.12 and 6.5 say the owner is told.
+    AGENT_DISABLED = "agent_disabled"  # grace period over: the AI stopped answering
+    MESSAGE_NOT_SENT = "message_not_sent"  # 24-hour window closed and no template applied
+    WHATSAPP_DISCONNECTED = "whatsapp_disconnected"
 
 
 class Notification(UUIDPrimaryKey, StoreScoped, CreatedAt, Base):
