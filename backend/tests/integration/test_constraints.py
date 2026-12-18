@@ -16,10 +16,11 @@ from app.all_models import (
     OrderItem,
     PendingAction,
     ProductVariant,
+    ShippingZone,
     User,
 )
 from app.core.db import Database
-from tests.factories import SeededStore, seed_store
+from tests.factories import TEST_ADDRESS, SeededStore, seed_store
 
 pytestmark = pytest.mark.integration
 
@@ -34,7 +35,8 @@ def new_order(store: SeededStore, number: int, **overrides) -> Order:
         subtotal=Decimal("100.00"),
         shipping_fee=Decimal("20.00"),
         total=Decimal("120.00"),
-        delivery_address={"city": "Cairo", "address_line": "1 Test St"},
+        delivery_governorate="cairo",
+        delivery_address=TEST_ADDRESS,
     )
     fields.update(overrides)
     return Order(**fields)
@@ -167,7 +169,7 @@ async def test_cancelled_orders_need_a_cancellation_time(
     app_db: Database, owner_db: Database
 ) -> None:
     store = await seed_store(owner_db)
-    with pytest.raises(IntegrityError, match="cancelled_at_matches_status"):
+    with pytest.raises(IntegrityError, match="cancelled_matches_status"):
         async with app_db.store_transaction(store.store_id) as s:
             await s.execute(
                 update(Order).where(Order.id == store.order_id).values(status="cancelled")
@@ -224,3 +226,45 @@ async def test_emails_are_stored_lowercase(app_db: Database) -> None:
     with pytest.raises(IntegrityError, match="email_lowercase"):
         async with app_db.system_transaction() as s:
             s.add(User(email="Owner@Example.com", password_hash="x", full_name="Owner"))
+
+
+async def test_one_shipping_zone_per_governorate(app_db: Database, owner_db: Database) -> None:
+    store = await seed_store(owner_db)  # already delivers to Cairo
+    with pytest.raises(IntegrityError, match="uq_shipping_zones_store_id_governorate"):
+        async with app_db.store_transaction(store.store_id) as s:
+            s.add(ShippingZone(store_id=store.store_id, governorate="cairo", fee=Decimal("60")))
+
+
+@pytest.mark.parametrize(
+    ("days_min", "days_max", "constraint"),
+    [
+        (2, None, "delivery_days_both_or_neither"),
+        (3, 1, "delivery_days_range"),
+        (-1, 2, "delivery_days_range"),
+    ],
+)
+async def test_delivery_days_must_make_sense(
+    app_db: Database, owner_db: Database, days_min: int, days_max: int | None, constraint: str
+) -> None:
+    store = await seed_store(owner_db)
+    with pytest.raises(IntegrityError, match=constraint):
+        async with app_db.store_transaction(store.store_id) as s:
+            s.add(
+                ShippingZone(
+                    store_id=store.store_id,
+                    governorate="giza",
+                    fee=Decimal("60"),
+                    delivery_days_min=days_min,
+                    delivery_days_max=days_max,
+                )
+            )
+
+
+async def test_governorates_must_be_known_codes(app_db: Database, owner_db: Database) -> None:
+    store = await seed_store(owner_db)
+    with pytest.raises(IntegrityError, match="ck_shipping_zones_governorate_valid"):
+        async with app_db.store_transaction(store.store_id) as s:
+            s.add(ShippingZone(store_id=store.store_id, governorate="Giza", fee=Decimal("60")))
+    with pytest.raises(IntegrityError, match="ck_orders_delivery_governorate_valid"):
+        async with app_db.store_transaction(store.store_id) as s:
+            s.add(new_order(store, 2, delivery_governorate="atlantis"))

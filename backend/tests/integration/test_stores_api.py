@@ -18,16 +18,16 @@ pytestmark = pytest.mark.integration
 
 async def test_create_store_starts_a_free_trial(client: AsyncClient) -> None:
     owner = await register(client)
-    store = await create_store(
-        client, owner, name="  Mona's Closet ", currency="egp", shipping_fee="45.50"
-    )
+    store = await create_store(client, owner, name="  Mona's Closet ", currency="egp")
 
     assert store["name"] == "Mona's Closet"
     assert store["currency"] == "EGP"
     assert store["timezone"] == "Africa/Cairo"
     assert store["business_type"] == "clothing"
-    assert store["shipping_fee"] == "45.50"
     assert store["agent_enabled"] is False  # the owner switches the agent on when ready
+    # No shipping outside zones and no free shipping until the owner sets them up.
+    assert store["default_shipping_fee"] is None
+    assert store["free_shipping_threshold"] is None
 
     trial = store["subscription"]
     assert trial["state"] == "active"
@@ -88,7 +88,7 @@ async def test_store_pages_need_a_login(client: AsyncClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "fields", [{"currency": "EURO"}, {"timezone": "Mars/Olympus"}, {"shipping_fee": "-5"}]
+    "fields", [{"currency": "EURO"}, {"timezone": "Mars/Olympus"}, {"contact_email": "nope"}]
 )
 async def test_invalid_store_is_rejected(client: AsyncClient, fields: dict) -> None:
     owner = await register(client)

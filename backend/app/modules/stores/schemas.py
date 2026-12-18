@@ -28,7 +28,6 @@ Currency = Annotated[
 ]
 TimeZone = Annotated[str, _text(64, 1), AfterValidator(_valid_timezone)]
 Phone = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^\+?[0-9 ()-]{6,24}$")]
-Money = Annotated[Decimal, Field(ge=0, max_digits=12, decimal_places=2)]
 
 
 class StoreCreate(BaseModel):
@@ -40,7 +39,6 @@ class StoreCreate(BaseModel):
     contact_phone: Phone | None = None
     contact_email: EmailStr | None = None
     address: Annotated[str, _text(500)] | None = None
-    shipping_fee: Money = Decimal("0")
 
 
 class SubscriptionOut(BaseModel):
@@ -74,7 +72,8 @@ class StoreOut(BaseModel):
     currency: str
     timezone: str
     agent_enabled: bool
-    shipping_fee: Decimal
+    default_shipping_fee: Decimal | None
+    free_shipping_threshold: Decimal | None
     low_stock_threshold: int
     created_at: datetime
     subscription: SubscriptionOut

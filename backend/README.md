@@ -36,6 +36,8 @@ Settings come from environment variables or a `.env` file in the repository root
 | Check models and migrations match | `uv run alembic check` |
 | Reset the local database completely | `docker compose down -v && docker compose up -d` (from the root) |
 
+> **Database created before 18 December 2026?** The initial migration was updated for SRS v1.1 before its first release. Reset the local database with the command above, then run `uv run alembic upgrade head` again.
+
 Integration tests use the separate `wastore_test` database and rebuild its schema on every run. If PostgreSQL isn't running they are skipped with a message.
 
 ## API
@@ -99,7 +101,8 @@ Two database roles, created by `deploy/postgres/init/`:
 |---|---|---|
 | identity | `users`, `auth_sessions` | No (needed for login) |
 | stores | `stores`, `subscriptions` | No (needed to find the store) |
-| channels | `whatsapp_accounts` | No (needed to route webhooks) |
+| channels | `whatsapp_connections`, `claim_codes`, `whatsapp_templates` | No (needed to route webhooks and claim numbers) |
+| shipping | `shipping_zones` | Yes |
 | catalog | `products`, `product_variants`, `inventory_movements` | Yes |
 | customers | `customers`, `customer_addresses` | Yes |
 | orders | `orders`, `order_items` | Yes |
@@ -124,7 +127,18 @@ with store_context(store_id):
         products = (await session.execute(select(Product))).scalars().all()
 ```
 
-Without a store, `store_transaction()` raises `NoStoreContextError`, and plain queries on store tables return no rows. The tests in `tests/integration/test_tenant_isolation.py` check this for all 15 store tables.
+Without a store, `store_transaction()` raises `NoStoreContextError`, and plain queries on store tables return no rows. The tests in `tests/integration/test_tenant_isolation.py` check this for all 16 store tables.
+
+### Rules the database enforces
+
+Besides store isolation, check constraints and unique indexes back up the business rules from SRS v1.1, so a bug in application code can't break them:
+
+- **Order lifecycle** (§4.6.1): statuses `new`, `confirmed`, `shipped`, `delivered`, `cancelled`, `rejected`, each tied to its timestamp column. A customer cancellation can't exist on an order that was ever confirmed. The allowed transitions are in `ORDER_TRANSITIONS` in `app/modules/orders/models.py`.
+- **WhatsApp numbers** (§6.4): one number per store and one store per number. An `available` number has no store, and any other status has one. Each number has at most one unused claim code.
+- **Shipping** (§4.6.5): one zone per governorate per store. Governorates are one of the 27 codes in `app/core/governorates.py`.
+- **Stock**: never below zero, and every change has an `inventory_movements` row.
+
+The tests are in `tests/integration/test_constraints.py`, `test_order_lifecycle_constraints.py` and `test_whatsapp_tables.py`.
 
 ### Adding a store-scoped table
 
@@ -139,10 +153,10 @@ Without a store, `store_transaction()` raises `NoStoreContextError`, and plain q
 app/
 ├── main.py            API entry point
 ├── all_models.py      imports every model (for Alembic and tests)
-├── core/              config, database, store context, ORM helpers
+├── core/              config, database, store context, ORM helpers, governorates
 ├── api/               health checks (more routers come per module)
 ├── modules/           one folder per business module, each with models.py
-├── channels/          WhatsApp adapter
+├── channels/          WhatsApp: numbers, claim codes, templates (models for now)
 └── agent/             AI agent (pending_actions model for now)
 migrations/            Alembic migrations
 tests/

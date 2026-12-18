@@ -22,6 +22,7 @@ from app.all_models import (
     PendingAction,
     Product,
     ProductVariant,
+    ShippingZone,
     Store,
     User,
 )
@@ -39,6 +40,16 @@ class SeededStore:
     conversation_id: uuid.UUID
     order_id: uuid.UUID
     message_id: uuid.UUID
+
+
+# The delivery details an order copies at order time.
+TEST_ADDRESS = {
+    "recipient_name": "Sara",
+    "phone": "201001234567",
+    "governorate": "cairo",
+    "area": "Maadi",
+    "address_line": "1 Test St",
+}
 
 
 def random_phone() -> str:
@@ -124,7 +135,8 @@ async def seed_store(
                 subtotal=Decimal("450.00"),
                 shipping_fee=Decimal("0"),
                 total=Decimal("450.00"),
-                delivery_address={"city": "Cairo", "address_line": "1 Test St"},
+                delivery_governorate="cairo",
+                delivery_address=TEST_ADDRESS,
                 conversation_id=ids["conversation"],
             )
         )
@@ -172,10 +184,20 @@ async def seed_store(
         )
         s.add(Notification(store_id=sid, type="new_order", title="New order 1"))
         s.add(
+            ShippingZone(
+                store_id=sid,
+                governorate="cairo",
+                fee=Decimal("50.00"),
+                delivery_days_min=1,
+                delivery_days_max=2,
+            )
+        )
+        s.add(
             CustomerAddress(
                 store_id=sid,
                 customer_id=ids["customer"],
-                city="Cairo",
+                governorate="cairo",
+                area="Maadi",
                 address_line="1 Test St",
                 is_default=True,
             )

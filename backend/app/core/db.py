@@ -67,8 +67,8 @@ class Database:
         """A transaction with no store set.
 
         Store tables return no rows here. Use it only for the routing tables that are read
-        before the store is known: users, auth_sessions, stores, subscriptions and
-        whatsapp_accounts.
+        before the store is known: users, auth_sessions, stores, subscriptions and the
+        WhatsApp tables.
         """
         async with self._sessions() as session, session.begin():
             yield session

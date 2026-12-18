@@ -13,7 +13,7 @@ pytestmark = pytest.mark.integration
 
 # Tables with a store_id that are deliberately not under RLS: they are read before the
 # store is known (subscription check, webhook routing). See docs/architecture/04-data-model.md.
-ROUTING_TABLES_WITH_STORE_ID = {"subscriptions", "whatsapp_accounts"}
+ROUTING_TABLES_WITH_STORE_ID = {"subscriptions", "whatsapp_connections"}
 
 
 async def test_models_match_migrations(owner_db: Database) -> None:
@@ -60,7 +60,7 @@ async def test_every_store_table_has_forced_row_level_security(owner_db: Databas
     }
     assert with_store_id - ROUTING_TABLES_WITH_STORE_ID == protected
     assert protected == with_policy == marked_in_models
-    assert len(protected) == 15
+    assert len(protected) == 16
 
 
 async def test_application_role_cannot_bypass_rls(app_db: Database) -> None:
