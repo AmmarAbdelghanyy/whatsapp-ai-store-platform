@@ -22,9 +22,33 @@ A modular monolith: one FastAPI codebase run as an API server and a background w
 
 See [docs/architecture](docs/architecture/README.md) for the diagrams and decisions.
 
+## Progress
+
+| Milestone (SRS v1.1 §11) | Status |
+|---|---|
+| 1. WhatsApp feasibility spike | For the team to do in Meta's dashboard ([checklist](docs/architecture/07-whatsapp.md#feasibility-spike-srs-milestone-1)) |
+| 2. Backend foundation and database design | Done: full schema (23 tables), row-level security, database rules for the order lifecycle and WhatsApp numbers, 84 tests |
+| 3. Authentication and tenant isolation | Next (database-level isolation already in place) |
+
+## Run locally
+
+You need Docker Desktop and [uv](https://docs.astral.sh/uv/).
+
+```bash
+docker compose up -d          # PostgreSQL 17 + pgvector
+cd backend
+uv sync                       # dependencies
+uv run alembic upgrade head   # database tables
+uv run pytest                 # tests
+uv run uvicorn app.main:app --reload
+```
+
+Details in [backend/README.md](backend/README.md).
+
 ## Documentation
 
 - [Software Requirements Specification](docs/SRS.md)
+- [Backend setup and database](backend/README.md)
 - [System architecture](docs/architecture/README.md)
   - [01 Backend modules](docs/architecture/01-backend-modules.md)
   - [02 Message flows](docs/architecture/02-message-flows.md)
