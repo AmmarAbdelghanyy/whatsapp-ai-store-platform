@@ -1,6 +1,7 @@
-"""Store creation and the current store's profile and subscription (SRS 4.1, 4.11)."""
+"""Store creation, the current store's profile, and subscriptions (SRS 4.1, 4.12)."""
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError
@@ -14,7 +15,7 @@ from app.modules.audit import service as audit
 from app.modules.stores import repository
 from app.modules.stores.models import Store, SubscriptionPlan
 from app.modules.stores.schemas import StoreCreate
-from app.modules.stores.subscriptions import SubscriptionStatus, subscription_status
+from app.modules.stores.subscriptions import SubscriptionStatus, new_period, subscription_status
 
 
 class StoreAlreadyExists(ConflictError):
@@ -39,20 +40,14 @@ async def find_store_id_for_owner(db: Database, owner_id: uuid.UUID) -> uuid.UUI
 async def create_store(
     db: Database, *, owner_id: uuid.UUID, data: StoreCreate
 ) -> tuple[Store, SubscriptionStatus]:
-    """Creates the owner's store with a free trial, and records it in the audit log."""
-    now = datetime.now(UTC)
-    trial_ends = now + timedelta(days=get_settings().trial_days)
+    """Creates the owner's store and records it in the audit log.
+
+    The store starts without a subscription: the platform operator activates one
+    (SRS 3.3, 4.12). Until then the dashboard works but the AI agent doesn't answer.
+    """
     try:
         async with db.system_transaction() as s:
             store = await repository.add_store(s, owner_id=owner_id, **data.model_dump())
-            trial = await repository.add_subscription(
-                s,
-                store_id=store.id,
-                plan=SubscriptionPlan.TRIAL,
-                starts_at=now,
-                ends_at=trial_ends,
-                notes="Free trial on sign-up",
-            )
             # The store exists from here on, so the rest of the transaction can act for it.
             with store_context(store.id):
                 await scope_to_current_store(s)
@@ -72,7 +67,7 @@ async def create_store(
         if violated_constraint(exc) == "uq_stores_owner_id":
             raise StoreAlreadyExists() from exc
         raise
-    return store, subscription_status([trial], now, _grace())
+    return store, subscription_status([], datetime.now(UTC), _grace())
 
 
 async def get_current_store(db: Database) -> tuple[Store, SubscriptionStatus]:
@@ -84,3 +79,60 @@ async def get_current_store(db: Database) -> tuple[Store, SubscriptionStatus]:
     if store is None:
         raise StoreNotFound()
     return store, subscription_status(periods, datetime.now(UTC), _grace())
+
+
+@dataclass(frozen=True)
+class SubscriptionChange:
+    action: str  # "subscription.activated" or "subscription.extended"
+    plan: SubscriptionPlan
+    starts_at: datetime
+    ends_at: datetime
+    before: SubscriptionStatus
+    after: SubscriptionStatus
+
+
+async def extend_subscription(
+    db: Database,
+    *,
+    plan: SubscriptionPlan,
+    count: int = 1,
+    days: int | None = None,
+    note: str | None = None,
+) -> SubscriptionChange:
+    """Activates or extends the current store's subscription. Used by the platform
+    operator's commands, since the MVP has no billing (SRS 3.3, 4.12).
+
+    It counts as an activation when the agent was not allowed to answer before (no
+    subscription yet, or expired), and as an extension otherwise. Either way it is
+    written to the store's audit log with actor "operator".
+    """
+    now = datetime.now(UTC)
+    store_id = current_store_id()
+    async with db.store_transaction() as s:
+        # Locking the store makes two extensions of the same store run one after the other,
+        # so the second one joins on to the first.
+        store = await repository.get_store(s, store_id, for_update=True)
+        if store is None:
+            raise StoreNotFound()
+        periods = list(await repository.list_subscriptions(s, store_id))
+        before = subscription_status(periods, now, _grace())
+        starts_at, ends_at = new_period(plan, current=before, now=now, count=count, days=days)
+        period = await repository.add_subscription(
+            s, store_id=store_id, plan=plan, starts_at=starts_at, ends_at=ends_at, notes=note
+        )
+        after = subscription_status([*periods, period], now, _grace())
+        action = "subscription.extended" if before.agent_allowed else "subscription.activated"
+        audit.record(
+            s,
+            action=action,
+            entity_type="subscription",
+            entity_id=period.id,
+            actor_type=ActorType.OPERATOR,
+            data={
+                "plan": plan.value,
+                "starts_at": starts_at.isoformat(),
+                "ends_at": ends_at.isoformat(),
+                "note": note,
+            },
+        )
+    return SubscriptionChange(action, plan, starts_at, ends_at, before, after)

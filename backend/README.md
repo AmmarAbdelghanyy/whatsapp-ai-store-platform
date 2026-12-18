@@ -51,7 +51,7 @@ Interactive documentation runs at http://localhost:8000/docs while the server is
 | `POST /api/v1/auth/refresh` | Refresh cookie | Gives a new access token and a new refresh cookie |
 | `POST /api/v1/auth/logout` | Refresh cookie | Ends this login session |
 | `GET /api/v1/auth/me` | Yes | The logged-in owner, and their `store_id` (null until the store is created) |
-| `POST /api/v1/stores` | Yes | Creates the owner's store (one per account) with a free trial |
+| `POST /api/v1/stores` | Yes | Creates the owner's store (one per account) |
 | `GET /api/v1/stores/me` | Yes, and a store | The store profile and its subscription status |
 | `GET /health/live`, `GET /health/ready` | No | Process and database health |
 
@@ -84,7 +84,22 @@ async def list_products(_: CurrentStoreDep, db: DbDep) -> list[ProductOut]:
 
 ### Subscriptions
 
-Every new store starts with a 14-day trial (`TRIAL_DAYS`). After a subscription ends, the store is in a grace period for `SUBSCRIPTION_GRACE_DAYS` (7). During that time the AI agent still answers. After it, the agent is off. The owner keeps dashboard access throughout (SRS 4.11). `GET /api/v1/stores/me` shows `state` (`active`, `grace`, `expired` or `none`) and `agent_allowed`.
+There is no billing and no automatic trial in the MVP: a platform operator activates and extends subscriptions with the operator commands below (SRS 3.3, 4.12). A new store starts with state `none`, so its dashboard works but the AI agent doesn't answer yet.
+
+After a subscription ends, the store is in a grace period for `SUBSCRIPTION_GRACE_DAYS` (7). During that time the AI agent still answers. After it, the agent is off. The owner keeps dashboard access throughout, and reactivating loses no data. `GET /api/v1/stores/me` shows `state` (`active`, `grace`, `expired` or `none`) and `agent_allowed`.
+
+### Operator commands
+
+The MVP has no admin dashboard, so a team member runs these from `backend/`. They use `DATABASE_URL` and write every change to the store's audit log with actor `operator`.
+
+```bash
+uv run python -m app.ops subscription show --owner-email owner@example.com
+uv run python -m app.ops subscription extend --owner-email owner@example.com --plan monthly
+uv run python -m app.ops subscription extend --store-id <store id> --plan yearly --count 2
+uv run python -m app.ops subscription extend --owner-email owner@example.com --plan trial --days 14
+```
+
+While a store is active, a new period joins on to the current one, so no day is lost. If it is in its grace period or expired, the new period starts now. Commands for WhatsApp numbers and claim codes come with the WhatsApp milestone ([07 WhatsApp](../docs/architecture/07-whatsapp.md)).
 
 ## Database
 
@@ -153,6 +168,7 @@ The tests are in `tests/integration/test_constraints.py`, `test_order_lifecycle_
 app/
 ├── main.py            API entry point
 ├── all_models.py      imports every model (for Alembic and tests)
+├── ops/               operator commands: python -m app.ops
 ├── core/              config, database, store context, ORM helpers, governorates
 ├── api/               health checks (more routers come per module)
 ├── modules/           one folder per business module, each with models.py

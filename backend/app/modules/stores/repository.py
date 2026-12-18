@@ -16,8 +16,12 @@ async def find_store_id_by_owner(session: AsyncSession, owner_id: uuid.UUID) -> 
     return await session.scalar(select(Store.id).where(Store.owner_id == owner_id))
 
 
-async def get_store(session: AsyncSession, store_id: uuid.UUID) -> Store | None:
-    return await session.get(Store, store_id)
+async def get_store(
+    session: AsyncSession, store_id: uuid.UUID, *, for_update: bool = False
+) -> Store | None:
+    """for_update=True locks the row until the transaction ends, so changes to one store
+    happen one at a time."""
+    return await session.get(Store, store_id, with_for_update=for_update)
 
 
 async def add_store(session: AsyncSession, *, owner_id: uuid.UUID, **fields: Any) -> Store:
